@@ -4808,18 +4808,20 @@
     const today = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
     // Konzerte aus dem Tool + Konzerte der Reihe, die nur auf der Kreatief-Homepage stehen
     const home = (nkHomepageEvents || []).map(e => ({ ...e, homepage: true, tickets_linked: true,
-      tickets_sold: e.sold, tickets_capacity: e.capacity, tickets_available: e.remaining, tickets_revenue: e.revenue }));
+      tickets_sold: e.sold, tickets_capacity: e.capacity, tickets_available: e.remaining, tickets_revenue: e.revenue, tickets_revenue_exact: e.revenue_exact, tickets_reservix: e.reservix }));
     const list = (nkConcerts || []).filter(c => c.date && c.date >= today && c.status !== 'Abgesagt' && c.status !== 'Abgeschlossen')
       .concat(home)
       .sort((a, b) => a.date.localeCompare(b.date) || (a.time || '').localeCompare(b.time || ''));
     // Musical (alle Shows zusammen) als erste Kachel (Martin, 29.11.2026)
     const mu = nkMusical;
-    // Unten je Kachel: ungefährer Umsatz = verkauft × Vorverkaufspreis (Ermäßigte/Freikarten nicht berücksichtigt)
-    const geld = (v) => v ? `<span class="g">≈ ${fmtEuro(Math.round(v))}</span>` : '';
+    // Unten je Kachel: echte Einnahmen laut Kreatief-Backend; ohne Zugang geschätzt (≈ verkauft × Vorverkaufspreis)
+    const geldTxt = (v, exact) => (v || exact) && v !== null && v !== undefined ? (exact ? fmtEuro(v) : `≈ ${fmtEuro(Math.round(v))}`) : '';
+    const geld = (v, exact) => geldTxt(v, exact) ? `<span class="g">${geldTxt(v, exact)}</span>` : '';
+    const geldTip = (v, exact) => geldTxt(v, exact) ? `${geldTxt(v, exact)} ${exact ? 'eingenommen (laut Kreatief-Backend, ohne Gratis-Gutscheine)' : '(verkauft × Vorverkaufspreis)'}` : '';
     bar.classList.toggle('hidden', !list.length && !mu);
     const muTile = mu ? `<a class="nk-bar-home nk-bar-musical" href="${escapeHtml(mu.url)}" target="_blank" rel="noopener"
-        title="${escapeHtml(`${mu.title}: ${mu.shows} Shows ${fmtDateDE(mu.from)} – ${fmtDateDE(mu.to)} · ${mu.location || ''} · ${fmtNum(mu.sold)} von ${fmtNum(mu.capacity)} verkauft · ${fmtNum(mu.remaining)} frei${mu.revenue ? ` · ≈ ${fmtEuro(Math.round(mu.revenue))} (verkauft × Vorverkaufspreis)` : ''}`)}">
-        <span class="n">🎭 ${escapeHtml(mu.title)}</span><span class="u"><small>${mu.shows} Shows</small><b>${fmtNum(mu.sold)}<small>/${fmtNum(mu.capacity)}</small></b></span>${geld(mu.revenue)}
+        title="${escapeHtml(`${mu.title}: ${mu.shows} Shows ${fmtDateDE(mu.from)} – ${fmtDateDE(mu.to)} · ${mu.location || ''} · ${fmtNum(mu.sold)} von ${fmtNum(mu.capacity)} verkauft · ${fmtNum(mu.remaining)} frei${geldTip(mu.revenue, mu.revenue_exact) ? ' · ' + geldTip(mu.revenue, mu.revenue_exact) : ''}`)}">
+        <span class="n">🎭 ${escapeHtml(mu.title)}</span><span class="u"><small>${mu.shows} Shows</small><b>${fmtNum(mu.sold)}<small>/${fmtNum(mu.capacity)}</small></b></span>${geld(mu.revenue, mu.revenue_exact)}
         ${mu.sold ? `<i style="width:${Math.min(100, Math.max(1, Math.round(mu.sold / mu.capacity * 100)))}%"></i>` : ''}</a>` : '';
     bar.innerHTML = muTile + list.map(c => {
       const dt = isoToDate(c.date);
@@ -4831,10 +4833,11 @@
       const width = sold && cap ? Math.min(100, Math.round(sold / cap * 100)) : 0;
       const tip = [c.title, c.location, c.tickets_available !== null && c.tickets_available !== undefined ? `${fmtNum(c.tickets_available)} frei` : '',
         c.tickets_reserved ? `in Klammern zurückgelegt: ${c.tickets_reserved_detail}` : '',
-        c.tickets_revenue ? `≈ ${fmtEuro(Math.round(c.tickets_revenue))} (verkauft × Vorverkaufspreis)` : '',
+        geldTip(c.tickets_revenue, c.tickets_revenue_exact),
+        c.tickets_reservix ? `${fmtNum(c.tickets_reservix)} Plätze Reservix-Kontingent (nicht über das Kreatief verkauft)` : '',
         c.homepage ? 'von der Kreatief-Homepage – Klick öffnet die Veranstaltung' : ''].filter(Boolean).join(' · ');
       const inner = `<span class="n">${escapeHtml(name)}</span>
-        <span class="u"><small>${WD_SHORT[dt.getDay()]} ${dt.getDate()}.${dt.getMonth() + 1}.</small>${count}</span>${geld(c.tickets_revenue)}${width ? `<i style="width:${width}%"></i>` : ''}`;
+        <span class="u"><small>${WD_SHORT[dt.getDay()]} ${dt.getDate()}.${dt.getMonth() + 1}.</small>${count}</span>${c.tickets_reservix ? `<span class="g">+ ${fmtNum(c.tickets_reservix)} Reservix${geldTxt(c.tickets_revenue, c.tickets_revenue_exact) ? ' · ' + geldTxt(c.tickets_revenue, c.tickets_revenue_exact) : ''}</span>` : geld(c.tickets_revenue, c.tickets_revenue_exact)}${width ? `<i style="width:${width}%"></i>` : ''}`;
       if (c.homepage) return `<a class="nk-bar-home" href="${escapeHtml(c.url)}" target="_blank" rel="noopener" title="${escapeHtml(tip)}">${inner}</a>`;
       return `<button type="button" data-ticket-bar="${c.id}" title="${escapeHtml(tip)}">${inner}</button>`;
     }).join('');

@@ -117,6 +117,87 @@ async function locationCapacity(id, seating) {
   }
   return (seating ? loc.data.numTicketsSeats : loc.data.numTicketsNoSeats) || null;
 }
+// ---------- Echte Einnahmen aus dem Kreatief-Backend (Ticketuebersicht je Event) ----------
+// Zugang: Railway-Variablen KREATIEF_LOGIN (E-Mail) + KREATIEF_PASSWORT. Ohne Zugang bleibt die Schaetzung
+// verkauft × Vorverkaufspreis (Martin, 29.11.2026). Einnahmen = Summe − Gratis-Gutscheine − Erstattungen.
+const KREATIEF_API_BASE = 'https://api.kreatief-neckarsulm.de';
+let backendCookie = null, backendLoginBlockedUntil = 0, backendLogin = null;
+const revenueCache = new Map(); // Event-ID -> { at, data }
+const reservixKnown = new Map(); // Event-ID -> zuletzt bekanntes Reservix-Kontingent (gilt auch bei Backend-Ausfall)
+const reservixOf = (id) => reservixKnown.get(String(id)) || 0;
+async function backendJson(path) {
+  const login = process.env.KREATIEF_LOGIN, pw = process.env.KREATIEF_PASSWORT;
+  if (!login || !pw) return null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (!backendCookie) {
+      // Nach gescheiterter Anmeldung 30 Minuten Pause – sonst droht bei falschem Passwort eine Kontosperre.
+      // Gleichzeitige Aufrufe teilen sich eine Anmeldung.
+      if (Date.now() < backendLoginBlockedUntil) throw new Error('Anmeldung im Kreatief-Backend gescheitert – nächster Versuch später');
+      backendLogin = backendLogin || (async () => {
+        try {
+          const r = await fetch(KREATIEF_API_BASE + '/frontend/login', { method: 'POST', signal: AbortSignal.timeout(15000),
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({ email: login, pass: pw, keepLoggedIn: true }) });
+          if (!r.ok) throw new Error(`Anmeldung im Kreatief-Backend fehlgeschlagen (${r.status})`);
+          const cookie = (r.headers.getSetCookie ? r.headers.getSetCookie() : []).map(c => c.split(';')[0]).join('; ');
+          if (!cookie) throw new Error('Kreatief-Backend hat kein Anmelde-Cookie geliefert');
+          backendCookie = cookie;
+        } catch (err) {
+          backendLoginBlockedUntil = Date.now() + 30 * 60 * 1000;
+          console.error('[NK-Tickets] Backend-Anmeldung gescheitert – 30 Minuten Pause:', err.message);
+          throw err;
+        } finally { backendLogin = null; }
+      })();
+      await backendLogin;
+    }
+    const cookie = backendCookie;
+    const r = await fetch(KREATIEF_API_BASE + path, { headers: { Accept: 'application/json', Cookie: cookie }, signal: AbortSignal.timeout(20000) });
+    if (r.status === 401) {
+      if (backendCookie === cookie) backendCookie = null;
+      if (attempt === 0) continue; // Sitzung abgelaufen → neu anmelden
+      backendLoginBlockedUntil = Date.now() + 30 * 60 * 1000; // frisch angemeldet und trotzdem 401 → Zugang taugt nicht
+      throw new Error('Kreatief-Backend: trotz Anmeldung nicht berechtigt (401)');
+    }
+    if (r.status === 403) return null; // fremder Veranstalter: keine Rechte → Schaetzung
+    if (!r.ok) throw new Error(`Kreatief-Backend antwortet ${r.status}`);
+    return r.json();
+  }
+  return null;
+}
+// Echte Einnahmen eines Homepage-Events inkl. Kombitickets (z. B. Spiel + Party); null ohne Zugang. 10 Minuten zwischengespeichert.
+async function eventRevenue(id, withCombi) {
+  const hit = revenueCache.get(String(id));
+  if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.data;
+  // Einnahmen + Reservix-Kontingent (Ballei-Events: als Bestellung auf den Namen „Reservix“ geblockt, kein Kreatief-Verkauf)
+  const one = async (eid) => {
+    const j = await backendJson(`/backend/veranstaltung/${encodeURIComponent(eid)}/ticketoverview`);
+    return j && { revenue: (j.sumAmount || 0) - (j.freeUsedVoucherAmount || 0) - (j.sumRefundedAmount || 0),
+      reservix: (j.ticketOrders || []).filter(o => /reservix/i.test(o.purchaserName || ''))
+        .reduce((n, o) => n + (o.numNormalTickets || 0) + (o.numReducedTickets || 0), 0) };
+  };
+  let data;
+  try {
+    data = await one(id);
+    if (data && withCombi) {
+      const res = await fetch(`${KREATIEF_API_BASE}/frontend/veranstaltung/${encodeURIComponent(id)}/ticket-optionen`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
+      if (!res.ok) throw new Error(`Kombitickets nicht abrufbar (${res.status})`);
+      const options = await res.json();
+      for (const eid of new Set((Array.isArray(options) ? options : []).filter(o => o.combi && o.eventId).map(o => o.eventId))) {
+        const c = await one(eid);
+        if (!c) { data = null; break; } // Kombi-Einnahmen fehlen → lieber schätzen als falsch „exakt“
+        data.revenue += c.revenue; data.reservix += c.reservix;
+      }
+    }
+  } catch (err) {
+    revenueCache.set(String(id), { at: Date.now() - 5 * 60 * 1000, data: null }); // Fehler 5 Minuten merken
+    throw err;
+  }
+  if (data) reservixKnown.set(String(id), data.reservix);
+  revenueCache.set(String(id), { at: Date.now(), data });
+  return data;
+}
+const cachedRevenue = (id) => { const h = revenueCache.get(String(id)); return h ? h.data : null; };
+
 // Veranstalter, die in den Uebersichten nicht auftauchen sollen (Martin, 29.11.2026: Kolping und MGV Frohsinn/kultur@saengerheim nicht anzeigen)
 const HIDDEN_ORGANIZERS = /kolping|frohsinn/i;
 const visibleEvent = e => !HIDDEN_ORGANIZERS.test(e.organizer || '');
@@ -126,16 +207,19 @@ async function musicalSummary() {
   const shows = (await kreatiefEvents()).filter(e => e.musical && e.online && !e.cancelled && e.date && e.date >= today()
     && e.remaining !== null && visibleEvent(e)).sort((a, b) => a.date.localeCompare(b.date));
   if (!shows.length) return null;
-  let sold = 0, capacity = 0, remaining = 0, revenue = 0;
+  let sold = 0, capacity = 0, remaining = 0, revenue = 0, realSum = 0, exact = true;
   for (const e of shows) {
     const cap = await locationCapacity(e.location_id, e.seating).catch(() => null);
     if (!cap) continue;
-    const n = Math.max(0, cap - e.remaining);
+    const real = await eventRevenue(e.id, e.combi_tickets).catch(err => { console.error('[NK-Tickets] Einnahmen:', err.message); return null; });
+    const n = Math.max(0, cap - e.remaining - reservixOf(e.id));
     capacity += cap; remaining += e.remaining; sold += n; revenue += n * (e.price || 0);
+    if (!real) exact = false; else realSum += real.revenue;
   }
+  if (exact) revenue = realSum;
   if (!capacity) return null;
   return { title: shows[0].name.split(/ [–-] /)[0], shows: shows.length, from: shows[0].date, to: shows[shows.length - 1].date,
-    location: shows[0].location, url: shows[0].url, sold, capacity, remaining, revenue };
+    location: shows[0].location, url: shows[0].url, sold, capacity, remaining, revenue, revenue_exact: exact };
 }
 
 async function homepageSeries() {
@@ -146,9 +230,11 @@ async function homepageSeries() {
   const out = [];
   for (const e of list) {
     const capacity = await locationCapacity(e.location_id, e.seating).catch(() => null);
-    const sold = capacity && e.remaining !== null ? Math.max(0, capacity - e.remaining) : null;
+    const real = await eventRevenue(e.id, e.combi_tickets).catch(err => { console.error('[NK-Tickets] Einnahmen:', err.message); return null; });
+    const reservix = reservixOf(e.id);
+    const sold = capacity && e.remaining !== null ? Math.max(0, capacity - e.remaining - reservix) : null;
     out.push({ id: e.id, title: e.name, date: e.date, time: e.time, location: e.location, url: e.url, remaining: e.remaining,
-      capacity, sold, revenue: sold !== null && e.price !== null ? sold * e.price : null });
+      capacity, sold, reservix, revenue: real ? real.revenue : sold !== null && e.price !== null ? sold * e.price : null, revenue_exact: !!real });
   }
   return out;
 }
@@ -193,6 +279,8 @@ async function refreshKreatief(onlyConcertId) {
       .run(e.remaining, sold, e.name, s.id);
     saveSnapshot(s.id, sold);
     if (e.combi_tickets) await refreshCombi(s).catch(err => console.error('[NK-Tickets] Kombitickets:', err.message));
+    revenueCache.delete(String(s.external_id));
+    await eventRevenue(s.external_id, e.combi_tickets).catch(err => console.error('[NK-Tickets] Einnahmen:', err.message));
     updated++;
   }
   return updated;
@@ -281,7 +369,9 @@ function ticketSummary(concert) {
   if (!rows.length) return null;
   const holds = ticketHolds(concert.id);
   const has = (v) => v !== null && v !== undefined;
-  const sold = netSold(rows.every(r => has(r.sold)) ? rows.reduce((s, r) => s + r.sold, 0) : null, holds, rows.some(r => r.source === 'kreatief'));
+  const rx = rows.filter(r => r.source === 'kreatief').reduce((n, r) => n + reservixOf(r.external_id), 0); // Reservix-Kontingent
+  const gross = rows.every(r => has(r.sold)) ? rows.reduce((s, r) => s + r.sold, 0) : null;
+  const sold = netSold(gross === null ? null : Math.max(0, gross - rx), holds, rows.some(r => r.source === 'kreatief'));
   const capacity = rows.every(r => r.capacity) ? rows.reduce((s, r) => s + r.capacity, 0) : (concert.capacity || null);
   const free = rows.map(r => r.source === 'kreatief' ? (has(r.remaining) ? r.remaining : null)
     : (r.capacity && has(r.sold) ? Math.max(0, r.capacity - r.sold) : null));
@@ -305,7 +395,8 @@ function ticketInfo(concert) {
   if (!sources.length) return null;
   const holds = ticketHolds(concert.id);
   const hasKreatief = sources.some(s => s.source === 'kreatief');
-  const sold = netSold(sources.reduce((sum, s) => sum + (s.sold || 0), 0), holds, hasKreatief); // fuer Verlauf/Balken; ob die Zahl vollstaendig ist, sagt sold_known
+  const rx = sources.filter(s => s.source === 'kreatief').reduce((n, s) => n + reservixOf(s.external_id), 0); // Reservix-Kontingent
+  const sold = netSold(Math.max(0, sources.reduce((sum, s) => sum + (s.sold || 0), 0) - rx), holds, hasKreatief); // fuer Verlauf/Balken; ob die Zahl vollstaendig ist, sagt sold_known
   const capacity = sources.every(s => s.capacity) ? sources.reduce((sum, s) => sum + s.capacity, 0) : (concert.capacity || null);
   // Verlauf: verkaufte Tickets je Tag (Summe aller Quellen; fehlende Tage mit dem letzten Stand fuellen)
   const snaps = db.prepare(`SELECT s.source_id, s.day, s.sold FROM nk_ticket_snapshots s JOIN nk_ticket_sources t ON t.id = s.source_id
@@ -314,11 +405,11 @@ function ticketInfo(concert) {
   const last = new Map();
   const history = days.map(day => {
     snaps.filter(s => s.day === day).forEach(s => last.set(s.source_id, s.sold || 0));
-    return { day, sold: netSold([...last.values()].reduce((a, b) => a + b, 0), holds, hasKreatief) };
+    return { day, sold: netSold(Math.max(0, [...last.values()].reduce((a, b) => a + b, 0) - rx), holds, hasKreatief) };
   });
   const summary = ticketSummary(concert);
   return { sources, sold, capacity, available: summary.available, sold_known: summary.sold !== null, history,
-    holds: holds.rows, reserved: holds.open };
+    holds: holds.rows, reserved: holds.open, reservix: rx };
 }
 
 // ---------- Kulturkalender ----------
@@ -401,8 +492,11 @@ function register(app) {
     // Umsatz-Schaetzung: verkauft × Vorverkaufspreis der verknuepften Homepage-Veranstaltung (aus dem Zwischenspeicher)
     const src = t && db.prepare("SELECT external_id FROM nk_ticket_sources WHERE concert_id = ? AND source = 'kreatief' ORDER BY id").get(c.id);
     const ev = src && kreatiefCache.events.find(e => e.id === String(src.external_id));
-    const revenue = t && t.sold !== null && ev && ev.price !== null ? t.sold * ev.price : null;
-    return { tickets_revenue: revenue, tickets_linked: !!t, tickets_sold: t ? t.sold : null, tickets_capacity: t ? t.capacity : null, tickets_available: t ? t.available : null,
+    const real = src ? cachedRevenue(src.external_id) : null; // echte Einnahmen + Reservix (beim Abgleich geholt)
+    const reservix = src ? reservixOf(src.external_id) : 0;
+    const soldNet = t ? t.sold : null; // Reservix ist in ticketSummary schon abgezogen
+    const revenue = real ? real.revenue : soldNet !== null && ev && ev.price !== null ? soldNet * ev.price : null;
+    return { tickets_revenue: revenue, tickets_revenue_exact: !!real, tickets_reservix: reservix, tickets_linked: !!t, tickets_sold: soldNet, tickets_capacity: t ? t.capacity : null, tickets_available: t ? t.available : null,
       tickets_reserved: t ? t.reserved : 0, tickets_reserved_detail: t ? t.reserved_detail : '' };
   });
 

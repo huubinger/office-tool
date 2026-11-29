@@ -4826,7 +4826,8 @@
         ${mu.sold ? `<i style="width:${Math.min(100, Math.max(1, Math.round(mu.sold / mu.capacity * 100)))}%"></i>` : ''}</a>` : '';
     bar.innerHTML = muTile + list.map(c => {
       const dt = isoToDate(c.date);
-      const name = c.title.split(/ [–-] /)[0];
+      // Name kürzen: Untertitel nach „–“ und „Konzert mit der/dem …“ am Anfang weg (sonst unlesbar lang)
+      const name = c.title.split(/ [–-] /)[0].replace(/^Konzert mit (der|dem|den) /i, '');
       const sold = c.tickets_sold, cap = c.tickets_capacity;
       // Zurückgelegte Kontingente (Reservix, Musikschule, Buchhandlung) gesondert unter der Zahl statt in Klammern
       const kontList = Object.entries(c.tickets_contingents || {}).filter(([, z]) => z);
@@ -4842,7 +4843,7 @@
         kont ? `zurückgelegt, nicht verkauft: ${kont}` : '',
         c.homepage ? 'von der Kreatief-Homepage – Klick öffnet die Veranstaltung' : ''].filter(Boolean).join(' · ');
       const inner = `<span class="n">${escapeHtml(name)}</span>
-        <span class="u"><small>${WD_SHORT[dt.getDay()]} ${dt.getDate()}.${dt.getMonth() + 1}.</small>${count}</span>${kont ? `<span class="g">${escapeHtml(kont)}${geldTxt(c.tickets_revenue, c.tickets_revenue_exact) ? ' · ' + geldTxt(c.tickets_revenue, c.tickets_revenue_exact) : ''}</span>` : geld(c.tickets_revenue, c.tickets_revenue_exact)}${width ? `<i style="width:${width}%"></i>` : ''}`;
+        <span class="u"><small>${WD_SHORT[dt.getDay()]} ${dt.getDate()}.${dt.getMonth() + 1}.</small>${count}</span>${kont ? `<span class="k">${escapeHtml(kont).replace(/ · /g, '<br>')}</span>` : ''}${geld(c.tickets_revenue, c.tickets_revenue_exact)}${width ? `<i style="width:${width}%"></i>` : ''}`;
       if (c.homepage) return `<a class="nk-bar-home" href="${escapeHtml(c.url)}" target="_blank" rel="noopener" title="${escapeHtml(tip)}">${inner}</a>`;
       return `<button type="button" data-ticket-bar="${c.id}" title="${escapeHtml(tip)}">${inner}</button>`;
     }).join('');

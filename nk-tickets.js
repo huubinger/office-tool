@@ -123,6 +123,8 @@ async function locationCapacity(id, seating) {
 const KREATIEF_API_BASE = 'https://api.kreatief-neckarsulm.de';
 let backendCookie = null, backendLoginBlockedUntil = 0, backendLogin = null;
 const revenueCache = new Map(); // Event-ID -> { at, data }
+const CONTINGENTS = [['Reservix', /reservix/i], ['Musikschule', /musikschule/i], ['Buchhandlung', /buchhandlung/i]];
+const contingentsKnown = new Map(); // Event-ID -> zuletzt bekannte Kontingente { Name: Anzahl }
 const reservixKnown = new Map(); // Event-ID -> zuletzt bekanntes Reservix-Kontingent (gilt auch bei Backend-Ausfall)
 const reservixOf = (id) => reservixKnown.get(String(id)) || 0;
 async function backendJson(path) {
@@ -174,9 +176,19 @@ async function eventRevenue(id, withCombi) {
   // Einnahmen + Reservix-Kontingent (Ballei-Events: als Bestellung auf den Namen „Reservix“ geblockt, kein Kreatief-Verkauf)
   const one = async (eid) => {
     const j = await backendJson(`/backend/veranstaltung/${encodeURIComponent(eid)}/ticketoverview`);
-    return j && { revenue: (j.sumAmount || 0) - (j.freeUsedVoucherAmount || 0) - (j.sumRefundedAmount || 0),
-      reservix: (j.ticketOrders || []).filter(o => /reservix/i.test(o.purchaserName || ''))
-        .reduce((n, o) => n + (o.numNormalTickets || 0) + (o.numReducedTickets || 0), 0) };
+    if (!j) return null;
+    // Geblockte Kontingente (Reservix, Musikschule, Buchhandlung): kein Verkauf; unbezahlte zaehlen nicht zum Geld
+    // (Martin, 29.11.2026 – bei Musikschule/Buchhandlung wissen wir nicht, ob die Karten schon verkauft sind)
+    const contingents = {}; let deduct = 0;
+    for (const o of j.ticketOrders || []) {
+      const c = CONTINGENTS.find(([, re]) => re.test(o.purchaserName || ''));
+      if (!c) continue;
+      const nn = o.numNormalTickets || 0, nr = o.numReducedTickets || 0;
+      contingents[c[0]] = (contingents[c[0]] || 0) + nn + nr;
+      if (!o.paid) deduct += nn * (j.pricePresaleNormal || 0) + nr * (j.pricePresaleReduced || 0);
+    }
+    return { revenue: (j.sumAmount || 0) - (j.freeUsedVoucherAmount || 0) - (j.sumRefundedAmount || 0) - deduct,
+      reservix: contingents.Reservix || 0, contingents };
   };
   let data;
   try {
@@ -189,13 +201,14 @@ async function eventRevenue(id, withCombi) {
         const c = await one(eid);
         if (!c) { data = null; break; } // Kombi-Einnahmen fehlen → lieber schätzen als falsch „exakt“
         data.revenue += c.revenue; data.reservix += c.reservix;
+        for (const [n, z] of Object.entries(c.contingents)) data.contingents[n] = (data.contingents[n] || 0) + z;
       }
     }
   } catch (err) {
     revenueCache.set(String(id), { at: Date.now() - 5 * 60 * 1000, data: null }); // Fehler 5 Minuten merken
     throw err;
   }
-  if (data) reservixKnown.set(String(id), data.reservix);
+  if (data) { reservixKnown.set(String(id), data.reservix); contingentsKnown.set(String(id), data.contingents); }
   revenueCache.set(String(id), { at: Date.now(), data });
   return data;
 }
@@ -234,10 +247,11 @@ async function homepageSeries() {
   for (const e of list) {
     const capacity = await locationCapacity(e.location_id, e.seating).catch(() => null);
     const real = await eventRevenue(e.id, e.combi_tickets).catch(err => { console.error('[NK-Tickets] Einnahmen:', err.message); return null; });
-    const reservix = reservixOf(e.id);
+    const contingents = contingentsKnown.get(String(e.id)) || {};
+    const reservix = Object.values(contingents).reduce((a, b) => a + b, 0) || reservixOf(e.id); // ohne Kontingente im Tool: alle abziehen
     const sold = capacity && e.remaining !== null ? Math.max(0, capacity - e.remaining - reservix) : null;
     out.push({ id: e.id, title: e.name, date: e.date, time: e.time, location: e.location, url: e.url, remaining: e.remaining,
-      capacity, sold, reservix, revenue: real ? real.revenue : sold !== null && e.price !== null ? sold * e.price : null, revenue_exact: !!real });
+      capacity, sold, reservix, contingents, revenue: real ? real.revenue : sold !== null && e.price !== null ? sold * e.price : null, revenue_exact: !!real });
   }
   return out;
 }
@@ -499,7 +513,8 @@ function register(app) {
     const reservix = src ? reservixOf(src.external_id) : 0;
     const soldNet = t ? t.sold : null; // Reservix ist in ticketSummary schon abgezogen
     const revenue = real ? real.revenue : soldNet !== null && ev && ev.price !== null ? soldNet * ev.price : null;
-    return { tickets_revenue: revenue, tickets_revenue_exact: !!real, tickets_reservix: reservix, tickets_linked: !!t, tickets_sold: soldNet, tickets_capacity: t ? t.capacity : null, tickets_available: t ? t.available : null,
+    return { tickets_revenue: revenue, tickets_revenue_exact: !!real, tickets_reservix: reservix,
+      tickets_contingents: src ? contingentsKnown.get(String(src.external_id)) || null : null, tickets_linked: !!t, tickets_sold: soldNet, tickets_capacity: t ? t.capacity : null, tickets_available: t ? t.available : null,
       tickets_reserved: t ? t.reserved : 0, tickets_reserved_detail: t ? t.reserved_detail : '' };
   });
 

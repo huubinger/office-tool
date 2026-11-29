@@ -4808,7 +4808,7 @@
     const today = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
     // Konzerte aus dem Tool + Konzerte der Reihe, die nur auf der Kreatief-Homepage stehen
     const home = (nkHomepageEvents || []).map(e => ({ ...e, homepage: true, tickets_linked: true,
-      tickets_sold: e.sold, tickets_capacity: e.capacity, tickets_available: e.remaining, tickets_revenue: e.revenue, tickets_revenue_exact: e.revenue_exact, tickets_reservix: e.reservix }));
+      tickets_sold: e.sold, tickets_capacity: e.capacity, tickets_available: e.remaining, tickets_revenue: e.revenue, tickets_revenue_exact: e.revenue_exact, tickets_reservix: e.reservix, tickets_contingents: e.contingents }));
     const list = (nkConcerts || []).filter(c => c.date && c.date >= today && c.status !== 'Abgesagt' && c.status !== 'Abgeschlossen')
       .concat(home)
       .sort((a, b) => a.date.localeCompare(b.date) || (a.time || '').localeCompare(b.time || ''));
@@ -4827,17 +4827,21 @@
       const dt = isoToDate(c.date);
       const name = c.title.split(/ [–-] /)[0];
       const sold = c.tickets_sold, cap = c.tickets_capacity;
+      // Zurückgelegte Kontingente (Reservix, Musikschule, Buchhandlung) gesondert unter der Zahl statt in Klammern
+      const kontList = Object.entries(c.tickets_contingents || {}).filter(([, z]) => z);
+      const kont = kontList.map(([n, z]) => `+ ${fmtNum(z)} ${n}`).join(' · ') || (c.tickets_reservix ? `+ ${fmtNum(c.tickets_reservix)} Reservix` : '');
+      const showReserved = c.tickets_reserved && !kontList.length;
       const count = !c.tickets_linked ? '<small>kein VVK</small>'
-        : sold !== null && sold !== undefined ? `<b>${fmtNum(sold)}${c.tickets_reserved ? `<small> (${fmtNum(c.tickets_reserved)})</small>` : ''}${cap ? `<small>/${fmtNum(cap)}</small>` : ''}</b>`
+        : sold !== null && sold !== undefined ? `<b>${fmtNum(sold)}${showReserved ? `<small> (${fmtNum(c.tickets_reserved)})</small>` : ''}${cap ? `<small>/${fmtNum(cap)}</small>` : ''}</b>`
         : `<b>?<small>${c.tickets_available !== null && c.tickets_available !== undefined ? ` · ${fmtNum(c.tickets_available)} frei` : ''}</small></b>`;
       const width = sold && cap ? Math.min(100, Math.round(sold / cap * 100)) : 0;
       const tip = [c.title, c.location, c.tickets_available !== null && c.tickets_available !== undefined ? `${fmtNum(c.tickets_available)} frei` : '',
-        c.tickets_reserved ? `in Klammern zurückgelegt: ${c.tickets_reserved_detail}` : '',
+        showReserved ? `in Klammern zurückgelegt: ${c.tickets_reserved_detail}` : '',
         geldTip(c.tickets_revenue, c.tickets_revenue_exact),
-        c.tickets_reservix ? `${fmtNum(c.tickets_reservix)} Plätze Reservix-Kontingent (nicht über das Kreatief verkauft)` : '',
+        kont ? `zurückgelegt, nicht verkauft: ${kont}` : '',
         c.homepage ? 'von der Kreatief-Homepage – Klick öffnet die Veranstaltung' : ''].filter(Boolean).join(' · ');
       const inner = `<span class="n">${escapeHtml(name)}</span>
-        <span class="u"><small>${WD_SHORT[dt.getDay()]} ${dt.getDate()}.${dt.getMonth() + 1}.</small>${count}</span>${c.tickets_reservix ? `<span class="g">+ ${fmtNum(c.tickets_reservix)} Reservix${geldTxt(c.tickets_revenue, c.tickets_revenue_exact) ? ' · ' + geldTxt(c.tickets_revenue, c.tickets_revenue_exact) : ''}</span>` : geld(c.tickets_revenue, c.tickets_revenue_exact)}${width ? `<i style="width:${width}%"></i>` : ''}`;
+        <span class="u"><small>${WD_SHORT[dt.getDay()]} ${dt.getDate()}.${dt.getMonth() + 1}.</small>${count}</span>${kont ? `<span class="g">${escapeHtml(kont)}${geldTxt(c.tickets_revenue, c.tickets_revenue_exact) ? ' · ' + geldTxt(c.tickets_revenue, c.tickets_revenue_exact) : ''}</span>` : geld(c.tickets_revenue, c.tickets_revenue_exact)}${width ? `<i style="width:${width}%"></i>` : ''}`;
       if (c.homepage) return `<a class="nk-bar-home" href="${escapeHtml(c.url)}" target="_blank" rel="noopener" title="${escapeHtml(tip)}">${inner}</a>`;
       return `<button type="button" data-ticket-bar="${c.id}" title="${escapeHtml(tip)}">${inner}</button>`;
     }).join('');

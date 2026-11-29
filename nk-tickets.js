@@ -94,6 +94,7 @@ async function kreatiefEvents(force) {
     cancelled: !!e.cancelledReason,
     url: KREATIEF_EVENT_URL + e.id,
     combi_tickets: !!e.hasCombiTickets,
+    price: Number.isFinite(e.pricePresale) ? e.pricePresale : null, // Vorverkaufspreis (fuer die Umsatz-Schaetzung)
   }));
   kreatiefCache = { at: Date.now(), events };
   return events;
@@ -125,15 +126,16 @@ async function musicalSummary() {
   const shows = (await kreatiefEvents()).filter(e => e.musical && e.online && !e.cancelled && e.date && e.date >= today()
     && e.remaining !== null && visibleEvent(e)).sort((a, b) => a.date.localeCompare(b.date));
   if (!shows.length) return null;
-  let sold = 0, capacity = 0, remaining = 0;
+  let sold = 0, capacity = 0, remaining = 0, revenue = 0;
   for (const e of shows) {
     const cap = await locationCapacity(e.location_id, e.seating).catch(() => null);
     if (!cap) continue;
-    capacity += cap; remaining += e.remaining; sold += Math.max(0, cap - e.remaining);
+    const n = Math.max(0, cap - e.remaining);
+    capacity += cap; remaining += e.remaining; sold += n; revenue += n * (e.price || 0);
   }
   if (!capacity) return null;
   return { title: shows[0].name.split(/ [–-] /)[0], shows: shows.length, from: shows[0].date, to: shows[shows.length - 1].date,
-    location: shows[0].location, url: shows[0].url, sold, capacity, remaining };
+    location: shows[0].location, url: shows[0].url, sold, capacity, remaining, revenue };
 }
 
 async function homepageSeries() {
@@ -144,8 +146,9 @@ async function homepageSeries() {
   const out = [];
   for (const e of list) {
     const capacity = await locationCapacity(e.location_id, e.seating).catch(() => null);
+    const sold = capacity && e.remaining !== null ? Math.max(0, capacity - e.remaining) : null;
     out.push({ id: e.id, title: e.name, date: e.date, time: e.time, location: e.location, url: e.url, remaining: e.remaining,
-      capacity, sold: capacity && e.remaining !== null ? Math.max(0, capacity - e.remaining) : null });
+      capacity, sold, revenue: sold !== null && e.price !== null ? sold * e.price : null });
   }
   return out;
 }
@@ -395,7 +398,11 @@ function register(app) {
   nk.extendDetail((c) => ({ tickets: ticketInfo(c), ticket_source_types: SOURCES }));
   nk.extendList((c) => {
     const t = ticketSummary(c);
-    return { tickets_linked: !!t, tickets_sold: t ? t.sold : null, tickets_capacity: t ? t.capacity : null, tickets_available: t ? t.available : null,
+    // Umsatz-Schaetzung: verkauft × Vorverkaufspreis der verknuepften Homepage-Veranstaltung (aus dem Zwischenspeicher)
+    const src = t && db.prepare("SELECT external_id FROM nk_ticket_sources WHERE concert_id = ? AND source = 'kreatief' ORDER BY id").get(c.id);
+    const ev = src && kreatiefCache.events.find(e => e.id === String(src.external_id));
+    const revenue = t && t.sold !== null && ev && ev.price !== null ? t.sold * ev.price : null;
+    return { tickets_revenue: revenue, tickets_linked: !!t, tickets_sold: t ? t.sold : null, tickets_capacity: t ? t.capacity : null, tickets_available: t ? t.available : null,
       tickets_reserved: t ? t.reserved : 0, tickets_reserved_detail: t ? t.reserved_detail : '' };
   });
 

@@ -195,6 +195,7 @@ a.nk-bar-home, .nk-ticket-bar button { position: relative; display: flex; flex-d
 .nk-ticket-bar small { color: var(--ink-soft); font-size: 11px; white-space: nowrap; }
 .nk-ticket-bar b { font-size: 13.5px; white-space: nowrap; color: var(--accent-dark); }
 .nk-ticket-bar b small { font-weight: 400; }
+.nk-ticket-bar .g { font-size: 11px; color: var(--ink-soft); text-align: right; white-space: nowrap; }
 .nk-ticket-bar .nk-bar-musical { background: var(--accent-glow); }
 @media (max-width: 700px) { .nk-ticket-bar { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .nk-ticket-bar i { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--accent); border-radius: 0 2px 2px 0; }

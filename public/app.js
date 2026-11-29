@@ -4809,7 +4809,8 @@
     // Konzerte aus dem Tool + Konzerte der Reihe, die nur auf der Kreatief-Homepage stehen
     const home = (nkHomepageEvents || []).map(e => ({ ...e, homepage: true, tickets_linked: true,
       tickets_sold: e.sold, tickets_capacity: e.capacity, tickets_available: e.remaining, tickets_revenue: e.revenue, tickets_revenue_exact: e.revenue_exact, tickets_reservix: e.reservix, tickets_contingents: e.contingents }));
-    const list = (nkConcerts || []).filter(c => c.date && c.date >= today && c.status !== 'Abgesagt' && c.status !== 'Abgeschlossen')
+    // Nur Events im Vorverkauf (Martin, 29.11.2026: Events ohne VVK raus)
+    const list = (nkConcerts || []).filter(c => c.date && c.date >= today && c.status !== 'Abgesagt' && c.status !== 'Abgeschlossen' && c.tickets_linked)
       .concat(home)
       .sort((a, b) => a.date.localeCompare(b.date) || (a.time || '').localeCompare(b.time || ''));
     // Musical (alle Shows zusammen) als erste Kachel (Martin, 29.11.2026)

@@ -126,7 +126,9 @@ const revenueCache = new Map(); // Event-ID -> { at, data }
 const reservixKnown = new Map(); // Event-ID -> zuletzt bekanntes Reservix-Kontingent (gilt auch bei Backend-Ausfall)
 const reservixOf = (id) => reservixKnown.get(String(id)) || 0;
 async function backendJson(path) {
-  const login = process.env.KREATIEF_LOGIN, pw = process.env.KREATIEF_PASSWORT;
+  // Leerzeichen und umschliessende Anfuehrungszeichen (beim Einfuegen in Railway mitgerutscht) abschneiden
+  const clean = (v) => { let w = String(v || '').trim(); while (w.length >= 2 && w[0] === w[w.length - 1] && `"'`.includes(w[0])) w = w.slice(1, -1).trim(); return w; };
+  const login = clean(process.env.KREATIEF_LOGIN), pw = clean(process.env.KREATIEF_PASSWORT);
   if (!login || !pw) return null;
   for (let attempt = 0; attempt < 2; attempt++) {
     if (!backendCookie) {

@@ -117,8 +117,8 @@ async function locationCapacity(id, seating) {
   }
   return (seating ? loc.data.numTicketsSeats : loc.data.numTicketsNoSeats) || null;
 }
-// Veranstalter, die in den Uebersichten nicht auftauchen sollen (Martin, 29.11.2026: Kolping nicht anzeigen)
-const HIDDEN_ORGANIZERS = /kolping/i;
+// Veranstalter, die in den Uebersichten nicht auftauchen sollen (Martin, 29.11.2026: Kolping und MGV Frohsinn/kultur@saengerheim nicht anzeigen)
+const HIDDEN_ORGANIZERS = /kolping|frohsinn/i;
 const visibleEvent = e => !HIDDEN_ORGANIZERS.test(e.organizer || '');
 
 // Kreatief-Musical: alle kommenden Shows zusammengefasst (verkauft = Kontingent − frei, alle Verkaufswege)

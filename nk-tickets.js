@@ -139,7 +139,8 @@ async function backendJson(path) {
         try {
           const r = await fetch(KREATIEF_API_BASE + '/frontend/login', { method: 'POST', signal: AbortSignal.timeout(15000),
             headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-            body: JSON.stringify({ email: login, pass: pw, keepLoggedIn: true }) });
+            // Die Webseite schickt das Passwort als SHA256-Hex, nicht im Klartext
+            body: JSON.stringify({ email: login, pass: require('crypto').createHash('sha256').update(pw, 'utf8').digest('hex'), keepLoggedIn: true }) });
           if (!r.ok) throw new Error(`Anmeldung im Kreatief-Backend fehlgeschlagen (${r.status})`);
           const cookie = (r.headers.getSetCookie ? r.headers.getSetCookie() : []).map(c => c.split(';')[0]).join('; ');
           if (!cookie) throw new Error('Kreatief-Backend hat kein Anmelde-Cookie geliefert');

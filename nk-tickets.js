@@ -116,11 +116,31 @@ async function locationCapacity(id, seating) {
   }
   return (seating ? loc.data.numTicketsSeats : loc.data.numTicketsNoSeats) || null;
 }
+// Veranstalter, die in den Uebersichten nicht auftauchen sollen (Martin, 29.11.2026: Kolping nicht anzeigen)
+const HIDDEN_ORGANIZERS = /kolping/i;
+const visibleEvent = e => !HIDDEN_ORGANIZERS.test(e.organizer || '');
+
+// Kreatief-Musical: alle kommenden Shows zusammengefasst (verkauft = Kontingent − frei, alle Verkaufswege)
+async function musicalSummary() {
+  const shows = (await kreatiefEvents()).filter(e => e.musical && e.online && !e.cancelled && e.date && e.date >= today()
+    && e.remaining !== null && visibleEvent(e)).sort((a, b) => a.date.localeCompare(b.date));
+  if (!shows.length) return null;
+  let sold = 0, capacity = 0, remaining = 0;
+  for (const e of shows) {
+    const cap = await locationCapacity(e.location_id, e.seating).catch(() => null);
+    if (!cap) continue;
+    capacity += cap; remaining += e.remaining; sold += Math.max(0, cap - e.remaining);
+  }
+  if (!capacity) return null;
+  return { title: shows[0].name.split(/ [–-] /)[0], shows: shows.length, from: shows[0].date, to: shows[shows.length - 1].date,
+    location: shows[0].location, url: shows[0].url, sold, capacity, remaining };
+}
+
 async function homepageSeries() {
   const events = await kreatiefEvents();
   const linked = new Set(db.prepare("SELECT external_id FROM nk_ticket_sources WHERE source = 'kreatief'").all().map(r => String(r.external_id)));
   const list = events.filter(e => e.date && e.date >= today() && e.date >= NK_SERIES_FROM && !e.cancelled && e.online && !e.musical
-    && e.organizer_id === 1 && NK_SERIES_PLACES.test(e.location || '') && !linked.has(e.id));
+    && e.organizer_id === 1 && visibleEvent(e) && NK_SERIES_PLACES.test(e.location || '') && !linked.has(e.id));
   const out = [];
   for (const e of list) {
     const capacity = await locationCapacity(e.location_id, e.seating).catch(() => null);
@@ -380,7 +400,11 @@ function register(app) {
   });
 
   app.get('/api/nk/tickets/kreatief-events', async (req, res) => {
-    try { res.json(await kreatiefEvents(!!req.query.refresh)); } catch (err) { res.status(502).json({ error: err.message }); }
+    try { res.json((await kreatiefEvents(!!req.query.refresh)).filter(visibleEvent)); } catch (err) { res.status(502).json({ error: err.message }); }
+  });
+
+  app.get('/api/nk/tickets/musical', async (req, res) => {
+    try { res.json(await musicalSummary()); } catch (err) { res.status(502).json({ error: err.message }); }
   });
 
   app.get('/api/nk/tickets/homepage', async (req, res) => {
@@ -471,4 +495,4 @@ function register(app) {
   if (process.env.NODE_ENV !== 'test') setTimeout(sync, 20 * 1000);
 }
 
-module.exports = { register, homepageSeries, refreshKreatief, autoLinkKreatief, ticketSummary, kreatiefEvents, kulturkalenderLookup, ticketInfo, titleMatch };
+module.exports = { register, homepageSeries, musicalSummary, refreshKreatief, autoLinkKreatief, ticketSummary, kreatiefEvents, kulturkalenderLookup, ticketInfo, titleMatch };

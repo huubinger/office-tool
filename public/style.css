@@ -185,16 +185,18 @@ h2 { font-size: 15px; }
 .topbar-right { display: flex; align-items: center; gap: 10px; }
 
 /* Ticketleiste oben (wie in Lucy): ein Chip je kommendem Event, Balken = Anteil verkauft */
-.nk-ticket-bar { display: flex; gap: 6px; margin-top: 10px; overflow-x: auto; scrollbar-width: none; }
-.nk-ticket-bar::-webkit-scrollbar { display: none; }
-a.nk-bar-home, .nk-ticket-bar button { position: relative; flex: none; display: flex; align-items: baseline; gap: 6px; max-width: 290px; overflow: hidden;
-  background: var(--accent-soft); color: var(--ink); border: 0; border-radius: 10px; padding: 5px 10px 7px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.nk-ticket-bar { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 5px; margin-top: 10px; } /* bricht um statt seitlich zu scrollen */
+a.nk-bar-home, .nk-ticket-bar button { position: relative; display: flex; flex-direction: column; gap: 1px; min-width: 0; overflow: hidden; text-align: left;
+  background: var(--accent-soft); color: var(--ink); border: 0; border-radius: 9px; padding: 4px 9px 6px; font: inherit; font-size: 12px; line-height: 1.25; cursor: pointer; }
 .nk-ticket-bar a.nk-bar-home { text-decoration: none; }
 .nk-ticket-bar a.nk-bar-home:hover, .nk-ticket-bar button:hover { background: var(--accent-glow); }
 .nk-ticket-bar .n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; font-weight: 600; }
-.nk-ticket-bar small { color: var(--ink-soft); font-size: 11.5px; white-space: nowrap; }
+.nk-ticket-bar .u { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.nk-ticket-bar small { color: var(--ink-soft); font-size: 11px; white-space: nowrap; }
 .nk-ticket-bar b { font-size: 13.5px; white-space: nowrap; color: var(--accent-dark); }
 .nk-ticket-bar b small { font-weight: 400; }
+.nk-ticket-bar .nk-bar-musical { background: var(--accent-glow); }
+@media (max-width: 700px) { .nk-ticket-bar { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .nk-ticket-bar i { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--accent); border-radius: 0 2px 2px 0; }
 
 .quickstart {

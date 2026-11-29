@@ -4812,8 +4812,14 @@
     const list = (nkConcerts || []).filter(c => c.date && c.date >= today && c.status !== 'Abgesagt' && c.status !== 'Abgeschlossen')
       .concat(home)
       .sort((a, b) => a.date.localeCompare(b.date) || (a.time || '').localeCompare(b.time || ''));
-    bar.classList.toggle('hidden', !list.length);
-    bar.innerHTML = list.map(c => {
+    // Musical (alle Shows zusammen) als erste Kachel (Martin, 29.11.2026)
+    const mu = nkMusical;
+    bar.classList.toggle('hidden', !list.length && !mu);
+    const muTile = mu ? `<a class="nk-bar-home nk-bar-musical" href="${escapeHtml(mu.url)}" target="_blank" rel="noopener"
+        title="${escapeHtml(`${mu.title}: ${mu.shows} Shows ${fmtDateDE(mu.from)} – ${fmtDateDE(mu.to)} · ${mu.location || ''} · ${fmtNum(mu.sold)} von ${fmtNum(mu.capacity)} verkauft · ${fmtNum(mu.remaining)} frei`)}">
+        <span class="n">🎭 ${escapeHtml(mu.title)}</span><span class="u"><small>${mu.shows} Shows</small><b>${fmtNum(mu.sold)}<small>/${fmtNum(mu.capacity)}</small></b></span>
+        ${mu.sold ? `<i style="width:${Math.min(100, Math.max(1, Math.round(mu.sold / mu.capacity * 100)))}%"></i>` : ''}</a>` : '';
+    bar.innerHTML = muTile + list.map(c => {
       const dt = isoToDate(c.date);
       const name = c.title.split(/ [–-] /)[0];
       const sold = c.tickets_sold, cap = c.tickets_capacity;
@@ -4824,19 +4830,20 @@
       const tip = [c.title, c.location, c.tickets_available !== null && c.tickets_available !== undefined ? `${fmtNum(c.tickets_available)} frei` : '',
         c.tickets_reserved ? `in Klammern zurückgelegt: ${c.tickets_reserved_detail}` : '',
         c.homepage ? 'von der Kreatief-Homepage – Klick öffnet die Veranstaltung' : ''].filter(Boolean).join(' · ');
-      if (c.homepage) return `<a class="nk-bar-home" href="${escapeHtml(c.url)}" target="_blank" rel="noopener" title="${escapeHtml(tip)}"><span class="n">${escapeHtml(name)}</span>
-        <small>${WD_SHORT[dt.getDay()]} ${dt.getDate()}.${dt.getMonth() + 1}.</small>${count}${width ? `<i style="width:${width}%"></i>` : ''}</a>`;
-      return `<button type="button" data-ticket-bar="${c.id}" title="${escapeHtml(tip)}"><span class="n">${escapeHtml(name)}</span>
-        <small>${WD_SHORT[dt.getDay()]} ${dt.getDate()}.${dt.getMonth() + 1}.</small>${count}${width ? `<i style="width:${width}%"></i>` : ''}</button>`;
+      const inner = `<span class="n">${escapeHtml(name)}</span>
+        <span class="u"><small>${WD_SHORT[dt.getDay()]} ${dt.getDate()}.${dt.getMonth() + 1}.</small>${count}</span>${width ? `<i style="width:${width}%"></i>` : ''}`;
+      if (c.homepage) return `<a class="nk-bar-home" href="${escapeHtml(c.url)}" target="_blank" rel="noopener" title="${escapeHtml(tip)}">${inner}</a>`;
+      return `<button type="button" data-ticket-bar="${c.id}" title="${escapeHtml(tip)}">${inner}</button>`;
     }).join('');
     bar.querySelectorAll('[data-ticket-bar]').forEach(b => b.addEventListener('click', async () => {
       if (activeTab !== 'nk_projects') switchTab('nk_projects');
       try { await openNkConcert(+b.dataset.ticketBar, 'overview'); } catch (err) { toast(err.message); }
     }));
   }
-  let nkHomepageEvents = [];
+  let nkHomepageEvents = [], nkMusical = null;
   async function loadNkHomepageEvents() {
     try { nkHomepageEvents = await api('/api/nk/tickets/homepage'); } catch (e) { /* Homepage nicht erreichbar: alter Stand bleibt */ }
+    try { nkMusical = await api('/api/nk/tickets/musical'); } catch (e) { /* alter Stand bleibt */ }
   }
   async function refreshNkTicketBar() {
     if (!can('nk_projects')) return;

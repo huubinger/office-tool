@@ -12,7 +12,7 @@
 const db = require('./db');
 
 const SETTINGS_KEY = 'nk_contract_todos_seeded';
-const PAY_LEAD_DAYS = 7; // Zahlungen eine Woche vor Faelligkeit unter "Heute" zeigen
+const PAY_LEAD_DAYS = 14; // Zahlungen zwei Wochen vor Faelligkeit unter "Heute" zeigen (Martin 30.11.2026)
 
 // concert = Teil des Event-Titels (zur Sicherheit, falls sich IDs aendern)
 // Die Punkte selbst (Betraege, Kontodaten, Kontakte) sind vertraulich und stehen NICHT im
@@ -102,4 +102,14 @@ function migrateEarlyPay() {
   if (r.changes) console.log(`[nk] ${r.changes} Zahlungen ab 01.12. unter Heute`);
 }
 
-module.exports = { seed, syncFromTodo, syncFromTask, migratePayLead, migrateEarlyPay };
+// Einmalig: Vorlauf der Zahlungen von 7 auf 14 Tage (laengere Vorlaeufe bleiben)
+function migratePayLead14() {
+  const KEY = 'nk_contract_pay_lead_v2_14';
+  if (db.prepare('SELECT 1 FROM app_settings WHERE key = ?').get(KEY)) return;
+  const r = db.prepare(`UPDATE tasks SET lead_days = ? WHERE (lead_days IS NULL OR lead_days < ?) AND estimated_minutes = 15 AND priority = 'hoch'
+    AND id IN (SELECT task_id FROM nk_todos WHERE source = 'vertrag' AND task_id IS NOT NULL)`).run(PAY_LEAD_DAYS, PAY_LEAD_DAYS);
+  db.prepare('INSERT INTO app_settings (key, value) VALUES (?, ?)').run(KEY, String(r.changes));
+  if (r.changes) console.log(`[nk] ${r.changes} Vertrags-Zahlungen auf ${PAY_LEAD_DAYS} Tage Vorlauf`);
+}
+
+module.exports = { seed, syncFromTodo, syncFromTask, migratePayLead, migrateEarlyPay, migratePayLead14 };

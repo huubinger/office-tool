@@ -4899,6 +4899,7 @@
             <span>💶 Kalkulation ${budgetLine}</span>
             <span>🎼 GEMA <em>${c.gema_registered_at ? '✓ angemeldet' : 'nicht angemeldet'}${c.gema_reported_at ? ' · Musikfolge gemeldet' : ''}</em></span>
             <span class="${c.todo_open ? 'has-open' : ''}">☑️ 2Dos <em>${c.todo_total ? `${c.todo_open} offen` : '0'}</em></span>
+            ${c.contract_open ? `<span class="contract-due ${c.contract_next && c.contract_next.due_date && c.contract_next.due_date < todayIsoLocal() ? 'is-overdue' : ''}" title="${escapeHtml(c.contract_next ? c.contract_next.title : '')}">📄 Vertrag <em>${c.contract_open} offen${c.contract_next && c.contract_next.due_date ? ' · nächste ' + fmtDateDE(c.contract_next.due_date) : ''}</em></span>` : ''}
             ${nkTicketChip(c)}
           </div>
           ${c.progress ? `<div class="progress-line" title="${escapeHtml(c.progress.next ? 'Als Nächstes: ' + c.progress.next : 'Alles erledigt')}">
@@ -5105,10 +5106,11 @@
     const openTodos = c.todos.filter(t => !t.done);
     const doneTodos = c.todos.filter(t => t.done);
     const todoRowHtml = (t) => `
-      <div class="nk-todo ${t.done ? 'is-done' : ''}">
+      <div class="nk-todo ${t.done ? 'is-done' : ''} ${t.source === 'vertrag' ? 'nk-todo-contract' : ''}">
         <input type="checkbox" class="task-done-checkbox" data-todo-toggle="${t.id}" ${t.done ? 'checked' : ''} title="${t.done ? 'Wieder öffnen' : 'Erledigt'}">
         <div class="nk-todo-main">
-          <div class="nk-todo-title">${escapeHtml(t.title)}</div>
+          <div class="nk-todo-title">${t.source === 'vertrag' ? '<span class="contract-badge" title="Aus dem Vertrag">📄 Vertrag</span> ' : ''}${escapeHtml(t.title)}</div>
+          ${t.detail ? `<details class="nk-todo-detail"><summary>Was steht im Vertrag?</summary><div>${escapeHtml(t.detail).replace(/\n/g, '<br>')}</div></details>` : ''}
           <div class="file-meta">
             ${t.assignee ? `${avatarHtml(t.assignee, 'xs')} ${escapeHtml(t.assignee.name)}` : 'Niemand zugeordnet'}
             ${t.due_date ? ` · <span class="${!t.done && t.due_date < todayIso ? 'todo-overdue' : ''}">fällig ${fmtWeekdayDate(t.due_date, true)}</span>` : ''}
@@ -5119,7 +5121,7 @@
       </div>`;
     const todosCardHtml = `
       <div class="card nk-todos-card">
-        <div class="section-card-head"><h3>2Dos <span class="count-chip">${openTodos.length} offen</span></h3>
+        <div class="section-card-head"><h3>2Dos <span class="count-chip">${openTodos.length} offen</span>${openTodos.some(t => t.source === 'vertrag') ? ` <span class="count-chip contract-chip">📄 ${openTodos.filter(t => t.source === 'vertrag').length} aus Verträgen</span>` : ''}</h3>
           ${c.todos.filter(t => t.template_key).length < c.template_total ? '<button type="button" class="ghost" data-todo-template title="Vertrag, Werbung, GEMA, Helfer, Abrechnung … mit Fristen relativ zum Konzertdatum">+ Standard-2Dos</button>' : ''}</div>
         <form id="nk-todo-form" class="nk-todo-form">
           <input type="text" id="nk-todo-title" placeholder="Neues 2Do, z.B. GEMA anmelden" required>

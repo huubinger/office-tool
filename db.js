@@ -392,6 +392,11 @@ if (!fileReadsExisted) {
 }
 
 ensureColumn('app_users', 'email', 'TEXT');
+// Vertrags-2Dos (Neckarsulmer Konzerte): Herkunft, Auflagen-Text und verknuepfte Aufgabe
+ensureColumn('nk_todos', 'source', 'TEXT');
+ensureColumn('nk_todos', 'detail', 'TEXT');
+ensureColumn('nk_todos', 'task_id', 'INTEGER');
+ensureColumn('nk_todos', 'contract_key', 'TEXT');
 // Beim ersten Start mit Sponsoren-Reiter: wer NK-Projekte sieht, bekommt auch die Sponsoren freigegeben
 if (ensureColumn('app_users', 'nk_notify', "TEXT DEFAULT 'instant'")) {
   db.prepare('SELECT id, allowed_tabs FROM app_users WHERE allowed_tabs IS NOT NULL').all().forEach(u => {

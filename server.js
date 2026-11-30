@@ -27,6 +27,7 @@ const nkContacts = require('./nk-contacts');
 const nkEvening = require('./nk-evening');
 const nkShare = require('./nk-share');
 const nkReport = require('./nk-report');
+const nkContractTodos = require('./nk-contract-todos');
 const nkProgram = require('./nk-program');
 const diktat = require('./diktat');
 const finder = require('./finder');
@@ -799,6 +800,7 @@ app.put('/api/tasks/:id', (req, res) => {
   // Falls diese Aufgabe zu einem Vertraege-Flowchart-Punkt gehoert, Status dorthin
   // zurueckspiegeln (z.B. wenn jemand die Aufgabe direkt im Aufgaben-Tab erledigt).
   if (status !== undefined) {
+    try { nkContractTodos.syncFromTask(+req.params.id, status, req.user && req.user.id); } catch (e) { console.error('[nk] Sync Aufgabe->2Do:', e.message); }
     const linkedItem = db.prepare('SELECT * FROM contract_flowchart_items WHERE task_id = ?').get(req.params.id);
     if (linkedItem && linkedItem.status !== status) {
       db.prepare('UPDATE contract_flowchart_items SET status = ? WHERE id = ?').run(status, linkedItem.id);
@@ -806,6 +808,14 @@ app.put('/api/tasks/:id', (req, res) => {
     }
   }
   res.json(getTaskWithAssignments(req.params.id));
+});
+
+// Vertrags-2Dos (Neckarsulmer Konzerte) einspielen - nur Admins. Jeder Schluessel wird nur
+// einmal angelegt; die Daten liegen bewusst nicht im Repo (siehe nk-contract-todos.js).
+app.post('/api/nk/contract-todos/import', (req, res) => {
+  if (!req.isAdmin) return res.status(403).json({ error: 'Nur für Admins' });
+  try { res.json(nkContractTodos.seed((req.body || {}).items)); }
+  catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 app.delete('/api/tasks/:id', (req, res) => {

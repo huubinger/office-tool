@@ -3304,3 +3304,14 @@ main:has(#tab-nk_projects.active #nk-view-program:not(.hidden)) { max-width: 156
 .loc-nr span { background: rgba(255,255,255,.92); color: #222; font-size: 11px; font-weight: 700; padding: 1px 5px; border-radius: 6px; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
 @media (max-width: 1100px) { .loc-map-layout { grid-template-columns: 1fr; } .loc-cal { position: static; max-height: none; } }
 .loc-d-vorschlag td:first-child { border-left-color: var(--accent); border-left-style: dashed; }
+
+/* Vertrags-2Dos (Neckarsulmer Konzerte): Zahlungen/Auflagen aus den Verträgen hervorheben */
+.nk-todo.nk-todo-contract { border-left: 4px solid #d97706; background: rgba(217, 119, 6, 0.07); padding-left: 10px; border-radius: 6px; }
+.nk-todo.nk-todo-contract.is-done { background: transparent; border-left-color: rgba(217, 119, 6, 0.35); }
+.contract-badge { display: inline-block; font-size: 0.72em; font-weight: 600; color: #92400e; background: #fde68a; border-radius: 4px; padding: 1px 6px; vertical-align: 1px; }
+.contract-chip { background: #fde68a; color: #92400e; }
+.nk-todo-detail { margin: 2px 0 4px; font-size: 0.85em; }
+.nk-todo-detail summary { cursor: pointer; color: #92400e; }
+.nk-todo-detail > div { margin-top: 4px; line-height: 1.45; white-space: normal; }
+.folder-subs .contract-due em { color: #92400e; }
+.folder-subs .contract-due.is-overdue em { color: #b91c1c; font-weight: 600; }

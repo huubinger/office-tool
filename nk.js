@@ -476,6 +476,8 @@ function register(app) {
         contract_count: db.prepare(`SELECT COUNT(*) AS c FROM nk_concert_files WHERE concert_id = ? AND category IN (${CONTRACT_CATEGORIES.map(() => '?').join(',')})`).get(c.id, ...CONTRACT_CATEGORIES).c,
         todo_open: db.prepare('SELECT COUNT(*) AS c FROM nk_todos WHERE concert_id = ? AND done = 0').get(c.id).c,
         todo_total: db.prepare('SELECT COUNT(*) AS c FROM nk_todos WHERE concert_id = ?').get(c.id).c,
+        contract_open: db.prepare("SELECT COUNT(*) AS c FROM nk_todos WHERE concert_id = ? AND done = 0 AND source = 'vertrag'").get(c.id).c,
+        contract_next: db.prepare("SELECT title, due_date FROM nk_todos WHERE concert_id = ? AND done = 0 AND source = 'vertrag' ORDER BY due_date IS NULL, due_date LIMIT 1").get(c.id) || null,
         comment_count: commentIds.length,
         unread_count: unreadForUserStmt().get(c.id, req.user.id).c,
         all_read: allRead,
@@ -679,6 +681,7 @@ function register(app) {
     );
     // Von Hand geaenderte Frist wandert nicht mehr mit dem Konzertdatum mit
     if (b.due_date !== undefined && cleanDate(b.due_date) !== t.due_date) db.prepare('UPDATE nk_todos SET offset_days = NULL WHERE id = ?').run(t.id);
+    if (b.done !== undefined) require('./nk-contract-todos').syncFromTodo(t.id);
     res.json(concertDetail(req.params.id, req));
   });
 

@@ -2918,7 +2918,7 @@
     const bits = [
       t.project ? `<span class="fc-proj"><span class="color-dot" style="background:${t.project.color}"></span>${escapeHtml(t.project.name)}</span>` : '',
       overdue ? `<span class="fc-late">seit ${fmtDateDE(t.due_date).slice(0, 6)} fällig</span>`
-        : (t.due_date && t.due_date !== todayIso ? `<span>${relativeDayLabel(t.due_date, todayIso)}</span>` : ''),
+        : (t.due_date && t.due_date !== todayIso ? `<span>${t.lead_days ? 'fällig ' : ''}${relativeDayLabel(t.due_date, todayIso)}</span>` : ''),
       t.due_time ? `<span>${t.due_time.slice(0, 5)} Uhr</span>` : '',
       t.status === 'in Arbeit' ? '<span class="fc-busy">in Arbeit</span>' : '',
       others.length ? `<span>mit ${others.map(p => escapeHtml(p.name.split(' ')[0])).join(', ')}</span>` : '',
@@ -2967,7 +2967,10 @@
     const byPrio = (a, b) => (PRIORITY_RANK_URGENCY[a.priority] - PRIORITY_RANK_URGENCY[b.priority])
       || (a.due_time || '99') .localeCompare(b.due_time || '99') || a.title.localeCompare(b.title, 'de');
     const overdue = mine.filter(t => t.due_date && t.due_date < todayIso).sort((a, b) => a.due_date.localeCompare(b.due_date) || byPrio(a, b));
+    // Aufgaben mit Vorlauf (z. B. Vertrags-Zahlungen: 7 Tage) stehen schon vor dem Faelligkeitstag unter "Heute"
+    const leadIso = (t) => t.lead_days && t.due_date ? isoDate(addDays(new Date(t.due_date + 'T00:00:00'), -t.lead_days)) : null;
     const today = mine.filter(t => t.due_date === todayIso
+      || (leadIso(t) && leadIso(t) <= todayIso && t.due_date > todayIso)
       || ((t.status === 'in Arbeit' || focusScheduledIds.has(t.id)) && (!t.due_date || t.due_date > todayIso))).sort(byPrio);
     const todayIds = new Set([...overdue, ...today].map(t => t.id));
     const soon = mine.filter(t => !todayIds.has(t.id) && t.due_date && t.due_date <= weekIso).sort((a, b) => a.due_date.localeCompare(b.due_date) || byPrio(a, b));

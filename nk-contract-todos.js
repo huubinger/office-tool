@@ -12,6 +12,7 @@
 const db = require('./db');
 
 const SETTINGS_KEY = 'nk_contract_todos_seeded';
+const PAY_LEAD_DAYS = 7; // Zahlungen eine Woche vor Faelligkeit unter "Heute" zeigen
 
 // concert = Teil des Event-Titels (zur Sicherheit, falls sich IDs aendern)
 // Die Punkte selbst (Betraege, Kontodaten, Kontakte) sind vertraulich und stehen NICHT im
@@ -34,7 +35,7 @@ function seed(items) {
   const person = db.prepare("SELECT id FROM people WHERE name = 'Martin Renner'").get();
   const user = person ? db.prepare('SELECT id FROM app_users WHERE person_id = ?').get(person.id) : null;
   const project = db.prepare("SELECT id FROM projects WHERE name = 'Neckarsulmer Konzerte'").get();
-  const insTask = db.prepare('INSERT INTO tasks (title, description, estimated_minutes, status, priority, due_date, project_id) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  const insTask = db.prepare('INSERT INTO tasks (title, description, estimated_minutes, status, priority, due_date, project_id, lead_days) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
   const insAssign = db.prepare('INSERT OR IGNORE INTO task_assignments (task_id, person_id) VALUES (?, ?)');
   const insTodo = db.prepare("INSERT INTO nk_todos (concert_id, title, assignee_id, due_date, created_by, source, detail, task_id, contract_key) VALUES (?, ?, ?, ?, ?, 'vertrag', ?, ?, ?)");
   let added = 0;
@@ -42,7 +43,7 @@ function seed(items) {
     for (const it of todo) {
       const c = concerts.find(x => x.title.toLowerCase().includes(it.concert.toLowerCase()));
       if (!c) continue; // Event (noch) nicht vorhanden - beim naechsten Start erneut versuchen
-      const info = insTask.run(it.title, `${it.detail}\n\nEvent: ${c.title} (Neckarsulmer Konzerte → 2Dos)`, it.pay ? 15 : 30, 'offen', it.pay ? 'hoch' : 'mittel', it.due, project ? project.id : null);
+      const info = insTask.run(it.title, `${it.detail}\n\nEvent: ${c.title} (Neckarsulmer Konzerte → 2Dos)`, it.pay ? 15 : 30, 'offen', it.pay ? 'hoch' : 'mittel', it.due, project ? project.id : null, it.pay ? PAY_LEAD_DAYS : null);
       if (person) insAssign.run(info.lastInsertRowid, person.id);
       const todoInfo = insTodo.run(c.id, it.title, user ? user.id : null, it.due, user ? user.id : null, it.detail, info.lastInsertRowid, it.key);
       if (it.done) { // schon erledigt (belegt, z. B. per Mail) -> gleich abhaken
@@ -80,4 +81,15 @@ function syncFromTask(taskId, status, userId) {
     done ? new Date().toISOString().slice(0, 19).replace('T', ' ') : null, t.id);
 }
 
-module.exports = { seed, syncFromTodo, syncFromTask };
+// Einmalig: schon importierte Zahlungs-Aufgaben (beim Import 15 Min. + Prioritaet hoch)
+// bekommen den Vorlauf nachtraeglich.
+function migratePayLead() {
+  const KEY = 'nk_contract_pay_lead_v1';
+  if (db.prepare('SELECT 1 FROM app_settings WHERE key = ?').get(KEY)) return;
+  const r = db.prepare(`UPDATE tasks SET lead_days = ? WHERE lead_days IS NULL AND estimated_minutes = 15 AND priority = 'hoch'
+    AND id IN (SELECT task_id FROM nk_todos WHERE source = 'vertrag' AND task_id IS NOT NULL)`).run(PAY_LEAD_DAYS);
+  db.prepare('INSERT INTO app_settings (key, value) VALUES (?, ?)').run(KEY, String(r.changes));
+  if (r.changes) console.log(`[nk] ${r.changes} Vertrags-Zahlungen mit ${PAY_LEAD_DAYS} Tagen Vorlauf versehen`);
+}
+
+module.exports = { seed, syncFromTodo, syncFromTask, migratePayLead };

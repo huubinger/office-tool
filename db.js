@@ -251,6 +251,7 @@ ensureColumn('tasks', 'project_id', 'INTEGER REFERENCES projects(id)');
 ensureColumn('tasks', 'start_date', 'TEXT');
 ensureColumn('tasks', 'recurrence_group', 'TEXT');
 ensureColumn('tasks', 'manual_rank', 'REAL');
+ensureColumn('tasks', 'lead_days', 'INTEGER'); // so viele Tage vor Faelligkeit schon unter "Heute" zeigen (z. B. Zahlungen)
 ensureColumn('year_events', 'start_time', 'TEXT');
 ensureColumn('year_events', 'end_time', 'TEXT');
 ensureColumn('calendar_entries', 'series_id', 'TEXT');

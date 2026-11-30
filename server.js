@@ -28,7 +28,7 @@ const nkEvening = require('./nk-evening');
 const nkShare = require('./nk-share');
 const nkReport = require('./nk-report');
 const nkContractTodos = require('./nk-contract-todos');
-try { nkContractTodos.migratePayLead(); } catch (e) { console.error('[nk] Vorlauf Zahlungen:', e.message); }
+try { nkContractTodos.migratePayLead(); nkContractTodos.migrateEarlyPay(); } catch (e) { console.error('[nk] Vorlauf Zahlungen:', e.message); }
 const nkProgram = require('./nk-program');
 const diktat = require('./diktat');
 const finder = require('./finder');

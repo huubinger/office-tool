@@ -92,4 +92,14 @@ function migratePayLead() {
   if (r.changes) console.log(`[nk] ${r.changes} Vertrags-Zahlungen mit ${PAY_LEAD_DAYS} Tagen Vorlauf versehen`);
 }
 
-module.exports = { seed, syncFromTodo, syncFromTask, migratePayLead };
+// Einmalig (Martin 30.11.2026): diese beiden Zahlungen schon ab 01.12.2026 unter "Heute" zeigen
+function migrateEarlyPay() {
+  const KEY = 'nk_contract_pay_early_2026_12_01';
+  if (db.prepare('SELECT 1 FROM app_settings WHERE key = ?').get(KEY)) return;
+  const r = db.prepare(`UPDATE tasks SET lead_days = CAST(julianday(due_date) - julianday('2026-12-01') AS INTEGER)
+    WHERE due_date > '2026-12-01' AND id IN (SELECT task_id FROM nk_todos WHERE contract_key IN ('skow-rate1', 'bv-rate1'))`).run();
+  db.prepare('INSERT INTO app_settings (key, value) VALUES (?, ?)').run(KEY, String(r.changes));
+  if (r.changes) console.log(`[nk] ${r.changes} Zahlungen ab 01.12. unter Heute`);
+}
+
+module.exports = { seed, syncFromTodo, syncFromTask, migratePayLead, migrateEarlyPay };

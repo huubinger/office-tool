@@ -120,9 +120,20 @@
 <script>
 (function () {
   const { esc, fmtDate, weekday, sections, render, nextValue, statsHtml, bindStats, hasPerson, isCastMember, castOf, isErsatz, ordered } = window.SurveyTable;
-  let statsPick = null;
-  const statsId = () => (hasPerson(data, statsPick) ? statsPick : (data.own ? 'r' + data.own.id : null));
   const token = location.pathname.split('/').pop();
+  // Auswertung: gewählter Name bleibt auf diesem Gerät gespeichert (wie bei "Meine Termine").
+  // Noch nichts gewählt → Name aus "Meine Termine", sonst die eigene Zeile.
+  const statsStore = 'umfrage_stats_' + token;
+  let statsPick = null;
+  try { statsPick = localStorage.getItem(statsStore); } catch (e) { /* egal */ }
+  const setStatsPick = (key) => { statsPick = key; try { if (key) localStorage.setItem(statsStore, key); else localStorage.removeItem(statsStore); } catch (e) { /* egal */ } };
+  const meStatsKey = () => {
+    const r = mPick ? data.responses.find(x => String(x.id) === String(mPick)) : null;
+    if (!r) return null;
+    const key = isCastMember(data, r) ? `c:${r.role}:${r.name}` : 'r' + r.id;
+    return hasPerson(data, key) ? key : null;
+  };
+  const statsId = () => (hasPerson(data, statsPick) ? statsPick : (meStatsKey() || (data.own ? 'r' + data.own.id : null)));
   const storeKey = 'umfrage_' + token;
   const params = new URLSearchParams(location.search);
   let editToken = params.get('e');
@@ -182,7 +193,7 @@
         ${render(data, { ownId: own && own.id })}</div>
         ${statsHtml(data, statsId()) ? `<div class="card">${statsHtml(data, statsId())}</div>` : ''}` : ''}`;
     SurveyTable.fit(app);
-    bindStats(app, data, (rid) => { statsPick = rid; });
+    bindStats(app, data, setStatsPick);
 
     if (!open) return;
     const secs = sections(data.options);
@@ -520,7 +531,7 @@
       ${statsHtml(data, statsId()) ? `<div class="card">${statsHtml(data, statsId())}</div>` : ''}
       ${open ? lockBarHtml() : ''}`;
     SurveyTable.fit(app);
-    bindStats(app, data, (rid) => { statsPick = rid; });
+    bindStats(app, data, setStatsPick);
     bindMobileCommon();
     tableMsg = '';
     if (!open) return;

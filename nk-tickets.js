@@ -100,11 +100,8 @@ async function kreatiefEvents(force) {
   return events;
 }
 
-// ---------- Konzerte der Reihe direkt von der Homepage (auch ohne angelegtes Konzert im Tool) ----------
-// Zur Reihe zaehlen Kreatief-Veranstaltungen mit Online-Vorverkauf in der Musikschule Neckarsulm oder der Ballei
-// ab Beginn der Reihe (Weihnachts- und Musicalabende davor gehoeren nicht dazu).
-const NK_SERIES_FROM = process.env.NK_SERIES_FROM || '2027-01-01';
-const NK_SERIES_PLACES = /musikschule|ballei/i;
+// ---------- Events direkt von der Homepage (auch ohne angelegtes Konzert im Tool) ----------
+// Alle Kreatief- und Voctails-Veranstaltungen mit Online-Vorverkauf (ausser Musical, das hat eine eigene Kachel).
 const locationCache = new Map();
 async function locationCapacity(id, seating) {
   if (!id) return null;
@@ -217,6 +214,8 @@ const cachedRevenue = (id) => { const h = revenueCache.get(String(id)); return h
 // Veranstalter, die in den Uebersichten nicht auftauchen sollen (Martin, 29.11.2026: Kolping und MGV Frohsinn/kultur@saengerheim nicht anzeigen)
 const HIDDEN_ORGANIZERS = /kolping|frohsinn|synagoge/i;
 const visibleEvent = e => !HIDDEN_ORGANIZERS.test(e.organizer || '');
+// Eigene Veranstalter fuer die Ticketleiste oben (Martin, 01.12.2026: nur Kreatief und Voctails)
+const OWN_ORGANIZERS = /kreatief|voctails/i;
 
 // Kreatief-Musical: alle kommenden Shows zusammengefasst (verkauft = Kontingent − frei, alle Verkaufswege)
 async function musicalSummary() {
@@ -241,8 +240,10 @@ async function musicalSummary() {
 async function homepageSeries() {
   const events = await kreatiefEvents();
   const linked = new Set(db.prepare("SELECT external_id FROM nk_ticket_sources WHERE source = 'kreatief'").all().map(r => String(r.external_id)));
-  const list = events.filter(e => e.date && e.date >= today() && e.date >= NK_SERIES_FROM && !e.cancelled && e.online && !e.musical
-    && e.organizer_id === 1 && visibleEvent(e) && NK_SERIES_PLACES.test(e.location || '') && !linked.has(e.id));
+  // Alle Events mit Online-Vorverkauf, die wirklich vom Kreatief oder den Voctails sind (Martin, 01.12.2026) –
+  // nicht mehr nur die Konzertreihe (Musikschule/Ballei ab 2027)
+  const list = events.filter(e => e.date && e.date >= today() && !e.cancelled && e.online && !e.musical
+    && OWN_ORGANIZERS.test(e.organizer || '') && visibleEvent(e) && !linked.has(e.id));
   const out = [];
   for (const e of list) {
     const capacity = await locationCapacity(e.location_id, e.seating).catch(() => null);

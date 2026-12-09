@@ -112,4 +112,43 @@ function migratePayLead14() {
   if (r.changes) console.log(`[nk] ${r.changes} Vertrags-Zahlungen auf ${PAY_LEAD_DAYS} Tage Vorlauf`);
 }
 
-module.exports = { seed, syncFromTodo, syncFromTask, migratePayLead, migrateEarlyPay, migratePayLead14 };
+
+// ---------- Abgleich mit Apple-Erinnerungen (Martin 09.12.2026) ----------
+// Ein Mac-Helfer (Projektordner Neckarsulmer Konzerte/Verträge und Belege/Quelle/erinnerungen-sync)
+// legt fuer jedes offene Vertrags-2Do eine Erinnerung an und gleicht die Haken in beide Richtungen ab.
+// Zugang ohne Login ueber einen geheimen Schluessel (app_settings, nur Admins sehen ihn).
+const crypto = require('crypto');
+const SYNC_KEY = 'nk_reminder_sync_token';
+function syncToken() {
+  const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(SYNC_KEY);
+  if (row) return row.value;
+  const t = crypto.randomBytes(24).toString('hex');
+  db.prepare('INSERT INTO app_settings (key, value) VALUES (?, ?)').run(SYNC_KEY, t);
+  return t;
+}
+function tokenOk(given) {
+  const a = Buffer.from(String(given || '')), b = Buffer.from(syncToken());
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+// alle Vertrags-2Dos mit Schluessel (auch erledigte, damit der Helfer Haken nachziehen kann)
+function syncList() {
+  return db.prepare(`SELECT t.contract_key AS key, t.title, t.detail, t.due_date AS due, t.done, c.title AS concert, k.lead_days
+    FROM nk_todos t JOIN nk_concerts c ON c.id = t.concert_id LEFT JOIN tasks k ON k.id = t.task_id
+    WHERE t.source = 'vertrag' AND t.contract_key IS NOT NULL ORDER BY t.due_date`).all()
+    .map(r => ({ ...r, done: !!r.done }));
+}
+function syncSetDone(key, done) {
+  const t = db.prepare("SELECT id, done FROM nk_todos WHERE contract_key = ? AND source = 'vertrag'").get(key);
+  if (!t) return false;
+  if (!!t.done !== !!done) {
+    const person = db.prepare("SELECT id FROM people WHERE name = 'Martin Renner'").get();
+    const user = person ? db.prepare('SELECT id FROM app_users WHERE person_id = ?').get(person.id) : null;
+    db.prepare('UPDATE nk_todos SET done = ?, done_by = ?, done_at = ? WHERE id = ?').run(
+      done ? 1 : 0, done ? (user ? user.id : null) : null,
+      done ? new Date().toISOString().slice(0, 19).replace('T', ' ') : null, t.id);
+    syncFromTodo(t.id);
+  }
+  return true;
+}
+
+module.exports = { syncToken, tokenOk, syncList, syncSetDone, seed, syncFromTodo, syncFromTask, migratePayLead, migrateEarlyPay, migratePayLead14 };

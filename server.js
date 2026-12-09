@@ -85,6 +85,8 @@ app.use((req, res, next) => {
   // Umfragen: oeffentlicher Link zum Zu-/Absagen (geheimer Token statt Login)
   if (/^\/u\/[A-Za-z0-9_-]{20,40}$/.test(req.path) || /^\/api\/public\/umfrage\/[A-Za-z0-9_-]{20,40}(\/(\d+|cast))?$/.test(req.path)) return next();
   if (/^\/nk\/kalender\/[a-f0-9]{48}\.ics$/.test(req.path)) return next();
+  // Abgleich Vertrags-2Dos <-> Apple-Erinnerungen (Mac-Helfer, geheimer Schluessel im Header statt Login)
+  if (/^\/api\/sync\/vertrags-2dos(\/[a-z0-9-]{1,80})?$/.test(req.path)) return next();
   if (/^\/nk\/s\/[A-Za-z0-9_-]{20,64}(\/datei\/\d+)?$/.test(req.path)) return next();
   if (req.session && req.session.userId) {
     // Konto bei jeder Anfrage frisch laden, damit geaenderte Rechte/Personen-Verknuepfungen
@@ -817,6 +819,23 @@ app.post('/api/nk/contract-todos/import', (req, res) => {
   if (!req.isAdmin) return res.status(403).json({ error: 'Nur für Admins' });
   try { res.json(nkContractTodos.seed((req.body || {}).items)); }
   catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Abgleich mit Apple-Erinnerungen: Liste lesen bzw. ein 2Do ab-/anhaken (Header X-Sync-Token)
+app.get('/api/sync/vertrags-2dos', (req, res) => {
+  if (!nkContractTodos.tokenOk(req.get('X-Sync-Token'))) return res.status(403).json({ error: 'Schlüssel fehlt oder falsch' });
+  res.json({ items: nkContractTodos.syncList() });
+});
+app.post('/api/sync/vertrags-2dos/:key', (req, res) => {
+  if (!nkContractTodos.tokenOk(req.get('X-Sync-Token'))) return res.status(403).json({ error: 'Schlüssel fehlt oder falsch' });
+  if (typeof (req.body || {}).done !== 'boolean') return res.status(400).json({ error: 'done (true/false) fehlt' });
+  if (!nkContractTodos.syncSetDone(req.params.key, req.body.done)) return res.status(404).json({ error: '2Do nicht gefunden' });
+  res.json({ ok: true });
+});
+// Schluessel fuer den Mac-Helfer abholen (nur Admins)
+app.get('/api/nk/contract-todos/sync-token', (req, res) => {
+  if (!req.isAdmin) return res.status(403).json({ error: 'Nur für Admins' });
+  res.json({ token: nkContractTodos.syncToken() });
 });
 
 app.delete('/api/tasks/:id', (req, res) => {

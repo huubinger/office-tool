@@ -98,6 +98,12 @@ CREATE INDEX IF NOT EXISTS idx_nk_sponsorships ON nk_sponsorships(sponsor_id);
 db.ensureColumn('nk_sponsorships', 'benefits', 'TEXT');
 db.ensureColumn('nk_sponsorships', 'invoice_number', 'TEXT');
 db.ensureColumn('nk_sponsorships', 'invoice_date', 'TEXT');
+// Art (Sponsoring mit Gegenleistung oder Spende), Sachleistung in Euro und Teilzahlungen (JSON [{date, amount, note}])
+db.ensureColumn('nk_sponsorships', 'kind', "TEXT DEFAULT 'sponsoring'");
+db.ensureColumn('nk_sponsorships', 'in_kind', 'REAL');
+db.ensureColumn('nk_sponsorships', 'in_kind_note', 'TEXT');
+db.ensureColumn('nk_sponsorships', 'payments', 'TEXT');
+const KINDS = ['sponsoring', 'spende'];
 
 const ORG_FIELDS = ['name', 'address', 'city', 'email', 'phone', 'website', 'tax_office', 'tax_number', 'vat_id', 'exemption_date', 'exemption_year',
   'purpose', 'iban', 'bic', 'bank', 'signer', 'vat_rate', 'vat_note'];
@@ -117,6 +123,24 @@ function cleanBenefits(list) {
     .filter(b => b.text);
 }
 // Vorschlag aus dem Feld "Vereinbarung/Gegenleistung" des Sponsors
+function parsePayments(raw) {
+  try { const v = JSON.parse(raw || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; }
+}
+function cleanPayments(list) {
+  const toAmount = require('./nk-budget').toAmount;
+  return (Array.isArray(list) ? list : []).slice(0, 30).map(p => {
+    const amount = toAmount(p && p.amount);
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(String((p && p.date) || '')) ? p.date : null;
+    return { date, amount: Number.isFinite(amount) ? amount : null, note: String((p && p.note) || '').trim().slice(0, 200) };
+  }).filter(p => p.amount !== null && p.amount > 0)
+    .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+}
+const round2 = (n) => Math.round(n * 100) / 100;
+// Eingegangener Geldbetrag: Summe der Teilzahlungen; ohne Teilzahlungen zaehlt "bezahlt" als voller Betrag
+function paidAmount(sh, payments) {
+  if (payments.length) return round2(payments.reduce((s, p) => s + p.amount, 0));
+  return sh.status === 'bezahlt' ? (sh.amount || 0) : 0;
+}
 function benefitsFromConsideration(text) {
   return String(text || '').split(/\n|;|,(?![^(]*\))/).map(t => t.trim()).filter(Boolean).slice(0, 15).map(t => ({ text: t, done: false }));
 }
@@ -140,21 +164,29 @@ function sponsorDetail(s, req) {
     SELECT sh.*, c.title AS concert_title, c.date AS concert_date
     FROM nk_sponsorships sh LEFT JOIN nk_concerts c ON c.id = sh.concert_id
     WHERE sh.sponsor_id = ? ORDER BY COALESCE(sh.year, 0) DESC, sh.id DESC
-  `).all(s.id).map(sh => ({ ...sh, benefits: parseBenefits(sh.benefits) }));
-  const counted = sponsorships.filter(x => x.status !== 'abgelehnt');
+  `).all(s.id).map(sh => {
+    const payments = parsePayments(sh.payments);
+    const paid = paidAmount(sh, payments);
+    return { ...sh, kind: KINDS.includes(sh.kind) ? sh.kind : 'sponsoring', benefits: parseBenefits(sh.benefits), payments, paid, open: round2(Math.max(0, (sh.amount || 0) - paid)) };
+  });
+  const counted = sponsorships.filter(x => x.status !== 'abgelehnt' && x.status !== 'angefragt');
   return {
     ...s,
     created_by_display: displayForUserId(db, s.created_by),
     can_manage: canManage(req, s.created_by),
     logos, sponsorships,
-    total: Math.round(counted.reduce((sum, x) => sum + (x.amount || 0), 0) * 100) / 100,
-    paid: Math.round(counted.filter(x => x.status === 'bezahlt').reduce((sum, x) => sum + (x.amount || 0), 0) * 100) / 100,
+    total: round2(counted.reduce((sum, x) => sum + (x.amount || 0), 0)),
+    paid: round2(counted.reduce((sum, x) => sum + x.paid, 0)),
+    open: round2(counted.reduce((sum, x) => sum + x.open, 0)),
+    requested: round2(sponsorships.filter(x => x.status === 'angefragt').reduce((sum, x) => sum + (x.amount || 0), 0)),
+    in_kind: round2(counted.reduce((sum, x) => sum + (x.in_kind || 0), 0)),
   };
 }
 
 function cleanSponsorship(b) {
   const year = b.year ? Math.round(+b.year) : null;
   const amount = require('./nk-budget').toAmount(b.amount);
+  const inKind = require('./nk-budget').toAmount(b.in_kind);
   const concertId = b.concert_id && db.prepare('SELECT id FROM nk_concerts WHERE id = ?').get(+b.concert_id) ? +b.concert_id : null;
   return {
     year: year && year > 1900 && year < 3000 ? year : null,
@@ -162,6 +194,9 @@ function cleanSponsorship(b) {
     concert_id: concertId,
     status: STATUSES.includes(b.status) ? b.status : 'zugesagt',
     note: clean(b.note, 500),
+    kind: KINDS.includes(b.kind) ? b.kind : 'sponsoring',
+    in_kind: Number.isFinite(inKind) && inKind > 0 ? inKind : null,
+    in_kind_note: clean(b.in_kind_note, 300),
   };
 }
 
@@ -334,9 +369,11 @@ function register(app) {
     const s = db.prepare('SELECT * FROM nk_sponsors WHERE id = ?').get(req.params.id);
     if (!s) return res.status(404).json({ error: 'Sponsor nicht gefunden' });
     const v = cleanSponsorship(req.body || {});
-    if (v.amount === null) return res.status(400).json({ error: 'Bitte einen Betrag eintragen' });
-    db.prepare('INSERT INTO nk_sponsorships (sponsor_id, concert_id, year, amount, status, note, benefits) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(s.id, v.concert_id, v.year, v.amount, v.status, v.note, JSON.stringify(benefitsFromConsideration(s.consideration)));
+    if (v.amount === null && v.in_kind === null) return res.status(400).json({ error: 'Bitte einen Betrag eintragen' });
+    if (v.amount === null) v.amount = 0;
+    const payments = JSON.stringify(cleanPayments((req.body || {}).payments));
+    db.prepare('INSERT INTO nk_sponsorships (sponsor_id, concert_id, year, amount, status, note, benefits, kind, in_kind, in_kind_note, payments) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(s.id, v.concert_id, v.year, v.amount, v.status, v.note, JSON.stringify(v.kind === 'spende' ? [] : benefitsFromConsideration(s.consideration)), v.kind, v.in_kind, v.in_kind_note, payments);
     res.status(201).json(sponsorDetail(s, req));
   });
 
@@ -346,8 +383,15 @@ function register(app) {
     if (!s || !sh) return res.status(404).json({ error: 'Eintrag nicht gefunden' });
     const v = cleanSponsorship({ ...sh, ...(req.body || {}) });
     const benefits = req.body && req.body.benefits !== undefined ? JSON.stringify(cleanBenefits(req.body.benefits)) : sh.benefits;
-    db.prepare('UPDATE nk_sponsorships SET concert_id = ?, year = ?, amount = ?, status = ?, note = ?, benefits = ? WHERE id = ?')
-      .run(v.concert_id, v.year, v.amount, v.status, v.note, benefits, sh.id);
+    const paymentList = req.body && req.body.payments !== undefined ? cleanPayments(req.body.payments) : parsePayments(sh.payments);
+    // Status folgt den Teilzahlungen: voll bezahlt -> "bezahlt", sonst nicht mehr "bezahlt"
+    const touchesPayments = req.body && (req.body.payments !== undefined || req.body.amount !== undefined);
+    if (touchesPayments && paymentList.length && v.amount > 0 && v.status !== 'abgelehnt' && v.status !== 'angefragt') {
+      const paid = paymentList.reduce((sum, p) => sum + p.amount, 0);
+      v.status = paid >= v.amount - 0.005 ? 'bezahlt' : 'zugesagt';
+    }
+    db.prepare('UPDATE nk_sponsorships SET concert_id = ?, year = ?, amount = ?, status = ?, note = ?, benefits = ?, kind = ?, in_kind = ?, in_kind_note = ?, payments = ? WHERE id = ?')
+      .run(v.concert_id, v.year, v.amount ?? 0, v.status, v.note, benefits, v.kind, v.in_kind, v.in_kind_note, JSON.stringify(paymentList), sh.id);
     res.json(sponsorDetail(s, req));
   });
 

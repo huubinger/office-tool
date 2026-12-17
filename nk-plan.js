@@ -248,7 +248,7 @@ function runReminders() {
     db.prepare(`
       SELECT sh.*, sp.name AS sponsor_name, c.title AS concert_title, c.date AS concert_date
       FROM nk_sponsorships sh JOIN nk_sponsors sp ON sp.id = sh.sponsor_id LEFT JOIN nk_concerts c ON c.id = sh.concert_id
-      WHERE sh.status = 'zugesagt'
+      WHERE sh.status = 'zugesagt' AND COALESCE(sh.kind, 'sponsoring') = 'sponsoring' AND COALESCE(sh.amount, 0) > 0
     `).all().forEach(sh => {
       const due = sh.concert_date ? daysBetween(sh.concert_date, today) >= 7 : (sh.year && sh.year < new Date().getFullYear() && today.slice(5) >= '01-15');
       if (!due) return;

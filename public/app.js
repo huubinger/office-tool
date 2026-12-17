@@ -6889,7 +6889,7 @@
   let nkSponsorData = { sponsors: [], concerts: [], statuses: [] };
   let nkSponsorDetailId = null;
   let nkSponsorYear = '';
-  const SPONSOR_STATUS_CLASS = { angefragt: 'pill-muted', zugesagt: 'pill-accent', bezahlt: 'pill-ok', abgelehnt: 'pill-declined' };
+  const SPONSOR_STATUS_CLASS = { angefragt: 'pill-muted', zugesagt: 'pill-accent', teilbezahlt: 'pill-accent', bezahlt: 'pill-ok', abgelehnt: 'pill-declined', Spende: 'pill-muted' };
 
   function showNkSponsorList() {
     document.getElementById('nk-sponsors-list-view').classList.remove('hidden');
@@ -6916,11 +6916,14 @@
     const years = [...new Set(all.map(x => x.year).filter(Boolean))].sort().reverse().map(String);
     if (nkSponsorYear && !years.includes(nkSponsorYear)) nkSponsorYear = '';
     const inYear = all.filter(x => x.status !== 'abgelehnt' && (!nkSponsorYear || String(x.year) === nkSponsorYear));
-    const sumOf = (list) => Math.round(list.reduce((s, x) => s + (x.amount || 0), 0) * 100) / 100;
+    const sumOf = (list, f = 'amount') => Math.round(list.reduce((s, x) => s + (x[f] || 0), 0) * 100) / 100;
+    const firm = inYear.filter(x => x.status !== 'angefragt');
     document.getElementById('nk-sponsor-summary').innerHTML = sponsors.length ? `
       <div class="sponsor-stats">
-        <div><span>Zugesagt + bezahlt</span><strong>${fmtEuro(sumOf(inYear))}</strong></div>
-        <div><span>davon bezahlt</span><strong class="amount-pos">${fmtEuro(sumOf(inYear.filter(x => x.status === 'bezahlt')))}</strong></div>
+        <div><span>Geld zugesagt</span><strong>${fmtEuro(sumOf(firm))}</strong></div>
+        <div><span>davon eingegangen</span><strong class="amount-pos">${fmtEuro(sumOf(firm, 'paid'))}</strong></div>
+        <div><span>noch offen</span><strong>${fmtEuro(sumOf(firm, 'open'))}</strong></div>
+        <div><span>Sachleistungen</span><strong>${fmtEuro(sumOf(firm, 'in_kind'))}</strong></div>
         <div><span>angefragt</span><strong>${fmtEuro(sumOf(inYear.filter(x => x.status === 'angefragt')))}</strong></div>
         <div><span>Sponsoren</span><strong>${sponsors.length}</strong></div>
       </div>
@@ -6941,7 +6944,9 @@
       const logo = s.logos.find(l => l.is_image);
       const shown = s.sponsorships.filter(x => !nkSponsorYear || String(x.year) === nkSponsorYear);
       const total = sumOf(shown.filter(x => x.status !== 'abgelehnt'));
-      const statuses = [...new Set(shown.map(x => x.status))];
+      const inKind = sumOf(shown.filter(x => x.status !== 'abgelehnt'), 'in_kind');
+      const statuses = [...new Set(shown.map(x => (x.status === 'zugesagt' && x.paid > 0 ? 'teilbezahlt' : x.status)))];
+      if (shown.some(x => x.kind === 'spende')) statuses.push('Spende');
       return `
         <button type="button" class="nk-card sponsor-card" data-sponsor-card="${s.id}">
           <div class="sponsor-logo-box">${logo ? `<img src="${sponsorLogoUrl(s, logo)}" alt="" loading="lazy">` : `<span>${escapeHtml(s.name.slice(0, 2).toUpperCase())}</span>`}</div>
@@ -6949,7 +6954,7 @@
             <div class="nk-card-title">${escapeHtml(s.name)}</div>
             <div class="nk-card-meta">${escapeHtml(s.contact_person || '')}${s.contact_person && s.logos.length ? ' · ' : ''}${s.logos.length ? `${s.logos.length} Logo${s.logos.length === 1 ? '' : 's'}` : ''}</div>
             <div class="sponsor-card-foot">
-              <strong>${total ? fmtEuro(total) : '–'}</strong>
+              <strong>${total ? fmtEuro(total) : '–'}</strong>${inKind ? `<small>+ ${fmtEuro(inKind)} Sachl.</small>` : ''}
               ${statuses.map(st => `<span class="pill pill-xs ${SPONSOR_STATUS_CLASS[st] || ''}">${escapeHtml(st)}</span>`).join('')}
             </div>
           </div>
@@ -6985,6 +6990,7 @@
     ].filter(Boolean).join('');
     const concertOptions = (selected) => `<option value="">— kein bestimmtes Konzert —</option>` + nkSponsorData.concerts.map(c =>
       `<option value="${c.id}" ${c.id === selected ? 'selected' : ''}>${c.date ? fmtDateDE(c.date) + ' ' : ''}${escapeHtml(c.title)}</option>`).join('');
+    const kindOptions = (selected) => [['sponsoring', 'Sponsoring'], ['spende', 'Spende']].map(([v, l]) => `<option value="${v}" ${v === selected ? 'selected' : ''}>${l}</option>`).join('');
     const statusOptions = (selected) => nkSponsorData.statuses.map(st => `<option ${st === selected ? 'selected' : ''}>${st}</option>`).join('');
     view.innerHTML = `
       <nav class="folder-path">
@@ -6995,7 +7001,7 @@
         <div class="sponsor-logo-box big">${s.logos.find(l => l.is_image) ? `<img src="${sponsorLogoUrl(s, s.logos.find(l => l.is_image))}" alt="">` : `<span>${escapeHtml(s.name.slice(0, 2).toUpperCase())}</span>`}</div>
         <div class="detail-hero-main">
           <h2 class="detail-title">${escapeHtml(s.name)}</h2>
-          <div class="detail-meta"><span>Gesamt <strong>${fmtEuro(s.total)}</strong></span><span>bezahlt <strong class="amount-pos">${fmtEuro(s.paid)}</strong></span></div>
+          <div class="detail-meta"><span>Geld zugesagt <strong>${fmtEuro(s.total)}</strong></span><span>eingegangen <strong class="amount-pos">${fmtEuro(s.paid)}</strong></span><span>offen <strong>${fmtEuro(s.open)}</strong></span>${s.requested ? `<span>angefragt <strong>${fmtEuro(s.requested)}</strong></span>` : ''}${s.in_kind ? `<span>Sachleistung <strong>${fmtEuro(s.in_kind)}</strong></span>` : ''}</div>
         </div>
         <div class="detail-actions">
           <button type="button" class="ghost" id="nk-sponsor-edit">Bearbeiten</button>
@@ -7006,10 +7012,13 @@
         <div>
           <div class="card">
             <div class="section-card-head"><h3>💶 Sponsoring</h3></div>
+            <div class="sponsorship-head"><span>Art</span><span>Geld €</span><span>Sachleistung €</span><span>Jahr</span><span>Status</span><span></span></div>
             <div class="sponsorship-list">
               ${s.sponsorships.length ? s.sponsorships.map(x => `
                 <div class="sponsorship-row" data-sh="${x.id}">
-                  <input type="text" data-sh-field="amount" inputmode="decimal" value="${escapeHtml(amountInput(x.amount))}" title="Betrag in €" class="sh-amount">
+                  <select data-sh-field="kind" class="sh-kind" title="Sponsoring (mit Gegenleistung, Rechnung) oder Spende (Zuwendungsbestätigung)">${kindOptions(x.kind)}</select>
+                  <input type="text" data-sh-field="amount" inputmode="decimal" value="${escapeHtml(amountInput(x.amount))}" title="Zugesagter Geldbetrag in €" class="sh-amount">
+                  <input type="text" data-sh-field="in_kind" inputmode="decimal" value="${escapeHtml(amountInput(x.in_kind))}" placeholder="Sachl. €" title="Sachleistung (Wert in €)" class="sh-amount">
                   <input type="number" data-sh-field="year" value="${x.year || ''}" placeholder="Jahr" class="sh-year">
                   <select data-sh-field="status" class="sh-status">${statusOptions(x.status)}</select>
                   <select data-sh-field="concert_id" class="sh-concert">${concertOptions(x.concert_id)}</select>
@@ -7017,22 +7026,31 @@
                   <button type="button" class="icon-btn" data-sh-delete="${x.id}" title="Eintrag löschen">✕</button>
                 </div>
                 <div class="sponsorship-extra" data-sh-extra="${x.id}">
-                  <div class="benefits">
+                  <div class="benefits payments">
+                    <span class="benefits-title">Zahlungen <small>${fmtEuro(x.paid)} von ${fmtEuro(x.amount || 0)} eingegangen${x.open ? ` · offen ${fmtEuro(x.open)}` : ''}</small></span>
+                    ${x.payments.map((p, i) => `<div class="payment-line"><span>${p.date ? fmtDateDE(p.date) : 'ohne Datum'} · <strong>${fmtEuro(p.amount)}</strong>${p.note ? ' · ' + escapeHtml(p.note) : ''}</span> <button type="button" class="link-btn" data-payment-remove="${i}" title="Zahlung entfernen">✕</button></div>`).join('')}
+                    <form class="benefit-add" data-payment-add><input type="date" value="${new Date().toISOString().slice(0, 10)}"><input type="text" inputmode="decimal" placeholder="Betrag €" required style="max-width:7em"><input type="text" placeholder="Notiz, z.B. Rechnung 2026-24"><button type="submit" class="ghost">+ Zahlung</button></form>
+                    <input type="text" data-sh-field="in_kind_note" value="${escapeHtml(x.in_kind_note || '')}" placeholder="Sachleistung: was genau? (z.B. Wein für Pausenbewirtung)" class="sh-inkind-note">
+                  </div>
+                  ${x.kind === 'spende' ? '' : `<div class="benefits">
                     <span class="benefits-title">Gegenleistungen ${x.benefits.length ? `<small>${x.benefits.filter(bf => bf.done).length}/${x.benefits.length} erledigt</small>` : ''}</span>
                     ${x.benefits.map((bf, i) => `<label class="benefit ${bf.done ? 'is-done' : ''}"><input type="checkbox" data-benefit-toggle="${i}" ${bf.done ? 'checked' : ''}> <span>${escapeHtml(bf.text)}</span> <button type="button" class="link-btn" data-benefit-remove="${i}" title="Entfernen">✕</button></label>`).join('')}
                     <form class="benefit-add" data-benefit-add><input type="text" placeholder="+ Gegenleistung, z.B. Logo auf Plakat"><button type="submit" class="ghost">+</button></form>
-                  </div>
+                  </div>`}
                   <div class="letters">
                     <span class="benefits-title">Briefe ${x.invoice_number ? `<small>Rechnung ${escapeHtml(x.invoice_number)} vom ${fmtDateDE(x.invoice_date)}</small>` : ''}</span>
-                    <a class="ghost button-like" target="_blank" rel="noopener" href="/api/nk/sponsors/${s.id}/sponsorships/${x.id}/letter.pdf?type=rechnung">🧾 Rechnung</a>
-                    <a class="ghost button-like" target="_blank" rel="noopener" href="/api/nk/sponsors/${s.id}/sponsorships/${x.id}/letter.pdf?type=spende" title="Für Spenden (keine Gegenleistung)">📜 Zuwendungsbestätigung</a>
+                    ${x.kind === 'spende'
+                      ? `<a class="ghost button-like" target="_blank" rel="noopener" href="/api/nk/sponsors/${s.id}/sponsorships/${x.id}/letter.pdf?type=spende" title="Für Spenden (keine Gegenleistung)">📜 Zuwendungsbestätigung</a>`
+                      : `<a class="ghost button-like" target="_blank" rel="noopener" href="/api/nk/sponsors/${s.id}/sponsorships/${x.id}/letter.pdf?type=rechnung">🧾 Rechnung</a>`}
                     <a class="ghost button-like" target="_blank" rel="noopener" href="/api/nk/sponsors/${s.id}/sponsorships/${x.id}/letter.pdf?type=dank">💌 Dankesbrief</a>
                     ${nkSponsorData.org && nkSponsorData.org.name ? '' : '<small class="hint">Absender fehlt – oben in der Liste unter „Vereinsdaten“ eintragen.</small>'}
                   </div>
                 </div>`).join('') : '<p class="empty-state">Noch kein Betrag eingetragen.</p>'}
             </div>
             <form id="nk-sh-form" class="sponsorship-row sponsorship-new">
-              <input type="text" id="nk-sh-amount" inputmode="decimal" placeholder="Betrag €" required class="sh-amount">
+              <select id="nk-sh-kind" class="sh-kind">${kindOptions('sponsoring')}</select>
+              <input type="text" id="nk-sh-amount" inputmode="decimal" placeholder="Geld €" class="sh-amount">
+              <input type="text" id="nk-sh-inkind" inputmode="decimal" placeholder="Sachl. €" class="sh-amount">
               <input type="number" id="nk-sh-year" value="${new Date().getFullYear()}" class="sh-year">
               <select id="nk-sh-status" class="sh-status">${statusOptions('zugesagt')}</select>
               <select id="nk-sh-concert" class="sh-concert">${concertOptions(null)}</select>
@@ -7087,12 +7105,27 @@
     });
     view.querySelectorAll('[data-sh]').forEach(row => row.querySelectorAll('[data-sh-field]').forEach(inp => inp.addEventListener('change', () => {
       const field = inp.dataset.shField;
-      const value = field === 'amount' ? parseAmount(inp.value) : inp.value;
+      const value = field === 'amount' || field === 'in_kind' ? parseAmount(inp.value) : inp.value;
       refresh(api(`/api/nk/sponsors/${s.id}/sponsorships/${row.dataset.sh}`, { method: 'PUT', body: JSON.stringify({ [field]: value }) }));
     })));
     view.querySelectorAll('[data-sh-extra]').forEach(box => {
       const shId = +box.dataset.shExtra;
       const sh = s.sponsorships.find(x => x.id === shId);
+      const savePayments = (payments) => refresh(api(`/api/nk/sponsors/${s.id}/sponsorships/${shId}`, { method: 'PUT', body: JSON.stringify({ payments }) }));
+      box.querySelectorAll('[data-payment-remove]').forEach(btn => btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (!confirm('Diese Zahlung entfernen?')) return;
+        savePayments(sh.payments.filter((p, i) => i !== +btn.dataset.paymentRemove));
+      }));
+      const payAdd = box.querySelector('[data-payment-add]');
+      payAdd.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const [d, a, n] = payAdd.querySelectorAll('input');
+        const amount = parseAmount(a.value);
+        if (amount) savePayments([...sh.payments, { date: d.value || null, amount, note: n.value }]);
+      });
+      const noteInp = box.querySelector('[data-sh-field="in_kind_note"]');
+      if (noteInp) noteInp.addEventListener('change', () => refresh(api(`/api/nk/sponsors/${s.id}/sponsorships/${shId}`, { method: 'PUT', body: JSON.stringify({ in_kind_note: noteInp.value }) })));
       const save = (benefits) => refresh(api(`/api/nk/sponsors/${s.id}/sponsorships/${shId}`, { method: 'PUT', body: JSON.stringify({ benefits }) }));
       box.querySelectorAll('[data-benefit-toggle]').forEach(cb => cb.addEventListener('change', () =>
         save(sh.benefits.map((bf, i) => (i === +cb.dataset.benefitToggle ? { ...bf, done: cb.checked } : bf)))));
@@ -7101,7 +7134,7 @@
         save(sh.benefits.filter((bf, i) => i !== +btn.dataset.benefitRemove));
       }));
       const add = box.querySelector('[data-benefit-add]');
-      add.addEventListener('submit', (e) => {
+      if (add) add.addEventListener('submit', (e) => {
         e.preventDefault();
         const text = add.querySelector('input').value.trim();
         if (text) save([...sh.benefits, { text, done: false }]);
@@ -7114,7 +7147,9 @@
     document.getElementById('nk-sh-form').addEventListener('submit', (e) => {
       e.preventDefault();
       refresh(api(`/api/nk/sponsors/${s.id}/sponsorships`, { method: 'POST', body: JSON.stringify({
+        kind: document.getElementById('nk-sh-kind').value,
         amount: parseAmount(document.getElementById('nk-sh-amount').value),
+        in_kind: parseAmount(document.getElementById('nk-sh-inkind').value),
         year: document.getElementById('nk-sh-year').value,
         status: document.getElementById('nk-sh-status').value,
         concert_id: document.getElementById('nk-sh-concert').value || null,

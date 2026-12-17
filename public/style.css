@@ -2332,13 +2332,25 @@ button.finance-row:hover { background: var(--panel-alt); filter: none; }
 .sponsor-logo-box.big { width: 96px; height: 96px; }
 .sponsor-hero { align-items: center; }
 .sponsorship-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
-.sponsorship-row { display: grid; grid-template-columns: 100px 80px 110px minmax(0, 1.2fr) minmax(0, 1fr) auto; gap: 5px; align-items: center; }
+.sponsorship-row { display: grid; grid-template-columns: 110px minmax(0, 1fr) minmax(0, 1fr) 72px 110px auto; gap: 5px; align-items: center; }
 .sponsorship-row input, .sponsorship-row select {
   width: 100%; min-width: 0; padding: 7px 8px; border-radius: var(--radius-sm); border: 1px solid var(--field-border);
   background: var(--field-bg); color: var(--ink); font-size: 13px; font-family: inherit;
 }
 .sponsorship-row .sh-amount { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
 .sponsorship-new { padding-top: 10px; border-top: 1px dashed var(--line); }
+.sponsorship-row .sh-concert { grid-column: 1 / 4; }
+.sponsorship-row .sh-note { grid-column: 4 / -1; }
+.sponsorship-head { display: grid; grid-template-columns: 110px minmax(0, 1fr) minmax(0, 1fr) 72px 110px auto; gap: 5px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-faint); font-weight: 700; padding: 0 2px 2px; }
+.sponsorship-head span:nth-child(2), .sponsorship-head span:nth-child(3) { text-align: right; padding-right: 8px; }
+.payments .benefit-add { flex-wrap: wrap; }
+.payments .benefit-add input[type=date] { flex: 0 0 9.5em; }
+.payments .benefit-add input[inputmode=decimal] { flex: 1 1 5em; max-width: none !important; }
+.payments .benefit-add input[type=text]:not([inputmode]) { flex: 1 1 100%; order: 3; }
+.payments .benefit-add button { order: 2; }
+.payment-line { font-size: 12.5px; display: flex; gap: 6px; align-items: center; }
+.sponsorship-row > [data-sh-delete], .sponsorship-new > button[type=submit] { grid-column: 6; grid-row: 1; }
+.payments .sh-inkind-note { width: 100%; padding: 5px 8px; border-radius: var(--radius-sm); border: 1px solid var(--field-border); background: var(--field-bg); color: var(--ink); font-size: 12.5px; font-family: inherit; }
 .sponsor-info { display: flex; flex-direction: column; gap: 10px; font-size: 13.5px; }
 .sponsor-info span { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-faint); font-weight: 700; }
 .sponsor-info p { margin: 0; white-space: pre-wrap; }
@@ -2400,6 +2412,9 @@ button.finance-row:hover { background: var(--panel-alt); filter: none; }
   .seg-toggle button { flex: 1; padding: 9px 6px; }
   .sponsorship-row { grid-template-columns: 1fr 1fr; padding: 8px; border: 1px solid var(--line); border-radius: 10px; }
   .sponsorship-row .sh-concert, .sponsorship-row .sh-note { grid-column: 1 / -1; }
+  .sponsorship-head { display: none; }
+  .sponsorship-row > [data-sh-delete] { grid-row: auto; }
+  .sponsorship-new > button[type=submit] { grid-column: 1 / -1; grid-row: auto; }
   .sponsorship-row { grid-auto-flow: dense; }
   .sponsorship-row button { grid-column: 1 / -1; min-height: 40px; }
   .sponsorship-row .icon-btn { grid-column: auto; width: 100%; }
@@ -2670,7 +2685,7 @@ button.finance-row:hover { background: var(--panel-alt); filter: none; }
 .budget-visitor-hint { margin: 10px 0 0; }
 
 /* Sponsoren: Gegenleistungen, Briefe */
-.sponsorship-extra { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; padding: 8px 10px 12px; margin: -2px 0 6px; border-bottom: 1px dashed var(--line); }
+.sponsorship-extra { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; padding: 8px 10px 12px; margin: -2px 0 6px; border-bottom: 1px dashed var(--line); }
 .benefits, .letters { display: flex; flex-direction: column; gap: 5px; align-items: flex-start; }
 .letters { flex-direction: row; flex-wrap: wrap; align-content: flex-start; }
 .benefits-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-faint); width: 100%; }
